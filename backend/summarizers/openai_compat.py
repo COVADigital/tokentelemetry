@@ -56,6 +56,22 @@ _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _OPEN_ENDED_MIN_TOKENS = 1500
 
 
+def _response_facts(raw: str) -> Dict[str, Any]:
+    """The model and token counts the server reported, leaving out any it didn't."""
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    usage = doc.get("usage") if isinstance(doc.get("usage"), dict) else {}
+    facts: Dict[str, Any] = {k: usage[k] for k in ("prompt_tokens", "completion_tokens")
+                             if isinstance(usage.get(k), int)}
+    if isinstance(doc.get("model"), str) and doc["model"]:
+        facts["model"] = doc["model"]
+    return facts
+
+
 def _hit_length_limit(raw: str) -> bool:
     try:
         return json.loads(raw)["choices"][0].get("finish_reason") == "length"
@@ -128,6 +144,8 @@ class OpenAICompatSummarizer(BaseSummarizer):
         self.presence_penalty = float(cfg.get("presence_penalty", 1.5))
         self.repetition_penalty = float(cfg.get("repetition_penalty", 1.0))
         self.enable_thinking = bool(cfg.get("enable_thinking", False))
+        # What the server said about the last reply: model and token counts.
+        self.last_response: Dict[str, Any] = {}
 
     def is_available(self) -> bool:
         # No CLI to probe — it's always "installable", so it always shows in the
@@ -184,6 +202,7 @@ class OpenAICompatSummarizer(BaseSummarizer):
                 raw = self._post(url, self._payload(prompt, include_extensions=False, max_tokens=mt), tmo)
             except _BadRequest as e:
                 raise SummarizerError(f"HTTP 400 from {url}: {e.detail}") from e
+        self.last_response = _response_facts(raw)
         text = _extract_text(raw, url)
         if open_ended and _hit_length_limit(raw):
             text += "\n\n_(Answer cut off at the output token limit. Raise max_tokens in settings.)_"

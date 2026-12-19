@@ -175,11 +175,54 @@ export const testOpenAICompat = (model: string | null, openai_compat: OpenAIComp
     body: JSON.stringify({ model, openai_compat }),
   });
 
+export interface SummaryRun {
+  id: number;
+  session_id: string;
+  agent: string | null;
+  kind: "summary" | "question";
+  /** interrupted: the app closed before the run finished. */
+  status: "queued" | "running" | "completed" | "failed" | "interrupted";
+  backend: string | null;
+  configured_model: string | null;
+  /** The model the server said it used. null when it didn't say. */
+  reported_model: string | null;
+  queued_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  waited_sec: number | null;
+  duration_sec: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  error_info: SummaryErrorInfo | null;
+}
+
+export interface SummarizerHealth {
+  enabled: boolean;
+  backend: string | null;
+  configured_model: string | null;
+  endpoint: string | null;
+  /** null: can't be told without running it. */
+  reachable: boolean | null;
+  error_info: SummaryErrorInfo | null;
+  /** What the server lists, which can include models it hasn't loaded. */
+  offered_models: string[] | null;
+  /** Only LM Studio reports this. */
+  loaded_models: string[] | null;
+}
+
+export interface SummaryRunReport {
+  counts: Record<SummaryRun["status"], number>;
+  since: string | null;
+  runs: SummaryRun[];
+  empty_summaries: number;
+  last_reported_model: { reported_model: string; finished_at: string } | null;
+}
+
 export const getCachedSummary = (sessionId: string) =>
-  api<{ summary: Summary | null }>(`/sessions/${sessionId}/summary`).then((r) => r.summary);
+  api<{ summary: Summary | null; last_run?: SummaryRun | null }>(`/sessions/${sessionId}/summary`);
 
 export const generateSummary = (sessionId: string, agent: string, force = false) =>
-  api<{ summary: Summary; error: string | null; error_info?: SummaryErrorInfo | null }>(
+  api<{ summary: Summary; error: string | null; error_info?: SummaryErrorInfo | null; last_run?: SummaryRun | null }>(
     `/sessions/${sessionId}/summary?agent=${encodeURIComponent(agent)}&force=${force}`,
     { method: "POST" },
   );

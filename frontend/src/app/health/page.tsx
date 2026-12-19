@@ -3,6 +3,7 @@
 import { HeartPulse } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import CollectionHealth from "@/components/health/CollectionHealth";
+import SummaryHealth from "@/components/health/SummaryHealth";
 
 export default function HealthPage() {
   return (
@@ -13,6 +14,7 @@ export default function HealthPage() {
         icon={<HeartPulse size={20} strokeWidth={2.25} />}
       />
       <CollectionHealth />
+      <SummaryHealth />
     </div>
   );
 }

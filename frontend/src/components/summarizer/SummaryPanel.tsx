@@ -9,10 +9,11 @@ import {
 } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { runFacts } from "@/lib/summaryRuns";
 import { formatTokens, formatCost } from "@/lib/format";
 import {
   getCachedSummary, generateSummary, getSummarizerConfig,
-  type Summary, type SummarizerConfig, type SummaryErrorInfo,
+  type Summary, type SummarizerConfig, type SummaryErrorInfo, type SummaryRun,
 } from "@/lib/summarizer";
 
 import CustomPromptBox from "./CustomPromptBox";
@@ -38,6 +39,7 @@ export default function SummaryPanel({ sessionId, agent, usageMissing }: Summary
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorInfo, setErrorInfo] = useState<SummaryErrorInfo | null>(null);
+  const [lastRun, setLastRun] = useState<SummaryRun | null>(null);
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -47,7 +49,10 @@ export default function SummaryPanel({ sessionId, agent, usageMissing }: Summary
       getSummarizerConfig().catch(() => null),
     ]).then(([s, c]) => {
       if (cancelled) return;
-      setSummary(s);
+      setSummary(s?.summary ?? null);
+      setLastRun(s?.last_run ?? null);
+      // A failure is still a failure after a reload.
+      if (s?.last_run?.status === "failed") setErrorInfo(s.last_run.error_info);
       setConfig(c);
       setLoading(false);
     });
@@ -60,8 +65,10 @@ export default function SummaryPanel({ sessionId, agent, usageMissing }: Summary
     setErrorInfo(null);
     try {
       const res = await generateSummary(sessionId, agent, force);
+      setLastRun(res.last_run ?? null);
       if (res.error) {
         setError(res.error);
+        setSummary((prev) => prev ?? res.summary);
         if (res.error_info) setErrorInfo(res.error_info);
       } else {
         setSummary(res.summary);
@@ -98,11 +105,15 @@ export default function SummaryPanel({ sessionId, agent, usageMissing }: Summary
             Trace summary
           </span>
           {summary?.stale && <Badge variant="warn" size="xs">Stale</Badge>}
+          {lastRun?.status === "failed" && <Badge variant="danger" size="xs">Last attempt failed</Badge>}
           {summary && !hasNarrative && <Badge variant="neutral" size="xs">Brief only</Badge>}
         </button>
         <div className="flex items-center gap-2 shrink-0">
-          {summary?.generated_at && (
-            <span className="hidden sm:inline text-[10px] font-mono text-[var(--tt-fg-faint)]">
+          {summary?.generated_at && hasNarrative && (
+            <span
+              className="hidden sm:inline text-[10px] font-mono text-[var(--tt-fg-faint)]"
+              title={lastRun?.status === "completed" ? runFacts(lastRun) : undefined}
+            >
               {new Date(summary.generated_at).toLocaleString()}
             </span>
           )}

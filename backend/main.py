@@ -15614,6 +15614,8 @@ async def get_config(project: Optional[str] = None):
 from fastapi import Body, HTTPException
 from summarizers import get_summarizer, available_summarizers, SummarizerError, KNOWN_BACKENDS
 import summaries as _summaries
+import summary_runs as _summary_runs
+from summarizers.probe import probe as _probe_summarizer
 
 _SUMMARIZER_LIMITER = CapacityLimiter(1)
 _SUMMARIZER_CONFIG_UPDATE_LOCK = Lock()
@@ -15705,10 +15707,23 @@ def _test_openai_compat(cfg: dict):
         }
 
 
+@app.get("/summarizer/health")
+async def summarizer_health():
+    """Is the configured summarizer there, and which model does it have? Uses
+    only the saved settings and never generates anything."""
+    return await _asyncio.to_thread(lambda: _probe_summarizer(_summaries.load_config()))
+
+
+@app.get("/summarizer/runs")
+def summarizer_runs(limit: int = Query(25, ge=1, le=200)):
+    """Waiting, finished and failed summary attempts, newest first."""
+    return _summary_runs.report(limit)
+
+
 @app.get("/sessions/{session_id}/summary")
 def get_summary(session_id: str):
     cached = _summaries.get_cached(session_id)
-    return {"summary": cached}
+    return {"summary": cached, "last_run": _summary_runs.latest(session_id)}
 
 @app.post("/sessions/{session_id}/summary")
 async def make_summary(session_id: str, agent: str, force: bool = False):
@@ -15717,10 +15732,18 @@ async def make_summary(session_id: str, agent: str, force: bool = False):
         return {"summary": {**cached, "stale": False}}
 
     meta = await _session_meta(session_id, agent) or {"agent": agent}
-    return await run_sync(
-        _generate_summary, session_id, agent, events, chash, meta, force,
-        limiter=_SUMMARIZER_LIMITER,
-    )
+    cfg = _summaries.load_config()
+    run = None
+    if cfg.get("enabled") and cfg.get("backend"):
+        run = _summary_runs.queue(session_id, agent, "summary", cfg["backend"], cfg.get("model"))
+    try:
+        return await run_sync(
+            _generate_summary, session_id, agent, events, chash, meta, force, run,
+            limiter=_SUMMARIZER_LIMITER,
+        )
+    except BaseException as e:
+        _summary_runs.finish(run, f"the summary stopped unexpectedly: {type(e).__name__}")
+        raise
 
 
 def _load_summary_inputs(session_id: str, agent: str):
@@ -15734,10 +15757,12 @@ def _load_summary_inputs(session_id: str, agent: str):
     return events, _summaries.content_hash(session_id, events), _summaries.get_cached(session_id)
 
 
-def _generate_summary(session_id: str, agent: str, events, chash: str, meta, force: bool):
+def _generate_summary(session_id: str, agent: str, events, chash: str, meta, force: bool,
+                      run: Optional[int] = None):
     # A queued request may now have a cached summary from the preceding request.
     cached = _summaries.get_cached(session_id)
     if cached and not force and cached.get("content_hash") == chash and cached.get("narrative"):
+        _summary_runs.drop(run)
         return {"summary": {**cached, "stale": False}}
 
     brief = _summaries.condense_trace(events, meta)
@@ -15748,14 +15773,22 @@ def _generate_summary(session_id: str, agent: str, events, chash: str, meta, for
     gen_error = None
     if cfg.get("enabled") and backend_name:
         sm = get_summarizer(backend_name, cfg.get("model"), cfg.get("openai_compat"))
+        _summary_runs.start(run, backend_name, cfg.get("model"))
         if sm and sm.is_available():
             try:
                 raw = sm.summarize(_summaries.build_prompt(brief))
                 narrative = _summaries.parse_narrative(raw)
+                if not any(narrative.values()):
+                    # Valid JSON with every field blank is not a summary.
+                    narrative = None
+                    raise SummarizerError(f"{backend_name} produced no output")
             except SummarizerError as e:
                 gen_error = str(e)
         else:
             gen_error = f"summarizer '{backend_name}' is not available"
+        _summary_runs.finish(run, gen_error, getattr(sm, "last_response", None))
+    else:
+        _summary_runs.drop(run)
 
     # Generation failed, so fall back to the narrative we already have. Showing
     # the previous one beats showing nothing.
@@ -15797,6 +15830,7 @@ def _generate_summary(session_id: str, agent: str, events, chash: str, meta, for
         "summary": {**result, "stale": served_older_narrative},
         "error": gen_error,
         "error_info": error_info,
+        "last_run": _summary_runs.latest(session_id),
     }
 
 @app.get("/sessions/{session_id}/summary/custom")
@@ -15850,6 +15884,8 @@ async def make_custom_summary(session_id: str, agent: str, body: dict = Body(...
     gen_error = None
     answer = None
     sm = get_summarizer(backend_name, cfg.get("model"), cfg.get("openai_compat"))
+    run = _summary_runs.queue(session_id, agent, "question", backend_name, cfg.get("model"))
+    _summary_runs.start(run, backend_name, cfg.get("model"))
     if sm and sm.is_available():
         try:
             # Blocking subprocess or HTTP call: keep it off the event loop.
@@ -15858,11 +15894,15 @@ async def make_custom_summary(session_id: str, agent: str, body: dict = Body(...
             )
         except SummarizerError as e:
             gen_error = str(e)
+        except BaseException as e:
+            _summary_runs.finish(run, f"the answer stopped unexpectedly: {type(e).__name__}")
+            raise
     else:
         gen_error = f"summarizer '{backend_name}' is not available"
 
     if not answer and not gen_error:
         gen_error = f"{backend_name} produced no output"
+    _summary_runs.finish(run, gen_error, getattr(sm, "last_response", None))
     item = None
     error_info = None
     persisted = True
