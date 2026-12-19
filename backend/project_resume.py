@@ -17,30 +17,25 @@ CHECK_NAME = {"test": "tests", "types": "the type check", "lint": "lint", "build
 def _is_request(event: Dict[str, Any], text: str) -> bool:
     """A message the user typed, not a tool result, notification or command echo."""
     return bool(text) and not event.get("isMeta") and not event.get("isCompactSummary") \
-        and not text.startswith(("<", "Caveat:", "# AGENTS.md", "[Request interrupted", "Another Claude session sent a message"))
+        and not text.startswith(("Caveat:", "# AGENTS.md", "[Request interrupted", "Another Claude session sent a message"))
 
 
 def last_exchange(events: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """The last request and whatever the agent last said after it."""
     out: Dict[str, Any] = {"request": None, "request_at": None, "request_ref": None, "reply": None, "reply_at": None, "reply_ref": None}
     for ev in events:
-        if ev.get("type") == "api-request-blob":  # Claude's copy of a request it sent
-            continue
         payload = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
         role, content = summaries._content_of(ev)
-        # What the user types while Claude works is logged as an attachment, like notices from programs.
-        typed = ev.get("attachment") if isinstance(ev.get("attachment"), dict) else {}
-        typed = typed if typed.get("type") == "queued_command" and typed.get("humanTurn") is True else {}
-        if typed:
-            role, content = "user", typed.get("prompt")
         if payload.get("type") == "message":  # Codex keeps the role inside
             role = payload.get("role")
         if role not in ("user", "assistant"):
             continue
         text = summaries._text_blocks(content).strip() or _codex_text(content)
+        if role == "user":
+            text = summaries.person_text(text)
         ref = ev.get("uuid") if role == "user" else (ev.get("message") or {}).get("id")
         ref, at = ref or payload.get("id"), ev.get("timestamp") or ev.get("normalized_timestamp")
-        if role == "user" and (text if typed else _is_request(ev, text)):
+        if role == "user" and _is_request(ev, text):
             out = {"request": text, "request_at": at, "request_ref": ref, "reply": None, "reply_at": None, "reply_ref": None}
         elif role == "assistant" and text:
             out.update(reply=text, reply_at=at, reply_ref=ref)

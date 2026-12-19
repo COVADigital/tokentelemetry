@@ -95,6 +95,12 @@ def _content_of(ev: Dict[str, Any]) -> tuple[Optional[str], Any]:
     Claude passes raw JSONL (``message.{role,content}``); modular providers use
     the normalized ``payload.content`` with the role implied by ``type``.
     """
+    if ev.get("type") == "api-request-blob":  # Claude's copy of a request it sent
+        return None, None
+    # What a person types while Claude works is an attachment, like notices from programs.
+    att = ev.get("attachment")
+    if isinstance(att, dict) and att.get("type") == "queued_command" and att.get("humanTurn") is True:
+        return "user", att.get("prompt")
     msg = ev.get("message")
     if isinstance(msg, dict):
         return msg.get("role"), msg.get("content")
@@ -117,6 +123,17 @@ def _text_blocks(content: Any) -> str:
                 parts.append(b)
         return "\n".join(p for p in parts if p)
     return ""
+
+
+_PASTE_TAG = re.compile(r"</?pasted_content\b[^>]*>")
+
+
+def person_text(content: Any) -> str:
+    """What a person wrote in a user record, or "" for tool results, notices and command echoes."""
+    txt = _text_blocks(content).strip()
+    if (txt.startswith("<") and not txt.startswith("<pasted_content")) or "tool_result" in txt[:40]:
+        return ""
+    return _PASTE_TAG.sub("", txt).strip()
 
 
 def _file_from_input(inp: Dict[str, Any]) -> Optional[str]:
@@ -142,9 +159,8 @@ def condense_trace(events: List[Dict[str, Any]], meta: Dict[str, Any]) -> Dict[s
         role, content = _content_of(ev)
 
         if role == "user":
-            txt = _text_blocks(content).strip()
-            # Skip tool-result echoes and system reminders that masquerade as user turns.
-            if txt and not txt.startswith("<") and "tool_result" not in txt[:40]:
+            txt = person_text(content)
+            if txt:
                 user_turns += 1
                 if not intent:
                     intent = txt[:600]
@@ -356,12 +372,10 @@ def condense_for_focus(events: List[Dict[str, Any]], meta: Dict[str, Any]) -> Di
     assistant_msgs: list[str] = []
     for ev in events:
         role, content = _content_of(ev)
-        txt = _text_blocks(content).strip()
+        txt = person_text(content) if role == "user" else _text_blocks(content).strip()
         if not txt:
             continue
         if role == "user":
-            if txt.startswith("<") or "tool_result" in txt[:40]:
-                continue
             user_msgs.append(txt[:_MSG_SNIPPET])
         elif role == "assistant":
             assistant_msgs.append(txt[:_MSG_SNIPPET])
@@ -619,8 +633,8 @@ def build_chunks(events: List[Dict[str, Any]], result_chars: Optional[int] = Non
         etype = ev.get("type")
         role, content = _content_of(ev)
         if role == "user":
-            txt = _text_blocks(content).strip()
-            if txt and not txt.startswith("<") and "tool_result" not in txt[:40]:
+            txt = person_text(content)
+            if txt:
                 turn += 1
                 add_text("user", txt)
             if isinstance(content, list):
