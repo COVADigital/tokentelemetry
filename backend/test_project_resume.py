@@ -62,7 +62,7 @@ def test_a_message_typed_while_claude_works_is_the_last_request():
     assert pr.last_exchange([first, reply, notice, agent])["request"] == "First"
     for prompt in ("Second", [{"type": "text", "text": "Second"}]):
         got = pr.last_exchange([first, reply, queued(prompt, commandMode="prompt", humanTurn=True), notice])
-        assert (got["request"], got["request_ref"], got["request_link"], got["reply"]) == ("Second", "q", "m1", None)
+        assert (got["request"], got["request_ref"], got["reply"]) == ("Second", "q", None)
 
 
 def test_codex_requests_and_scripted_runs_are_told_apart():

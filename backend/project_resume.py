@@ -22,7 +22,7 @@ def _is_request(event: Dict[str, Any], text: str) -> bool:
 
 def last_exchange(events: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """The last request and whatever the agent last said after it."""
-    out: Dict[str, Any] = {"request": None, "request_at": None, "request_ref": None, "request_link": None, "reply": None, "reply_at": None, "reply_ref": None}
+    out: Dict[str, Any] = {"request": None, "request_at": None, "request_ref": None, "reply": None, "reply_at": None, "reply_ref": None}
     for ev in events:
         if ev.get("type") == "api-request-blob":  # Claude's copy of a request it sent
             continue
@@ -41,9 +41,7 @@ def last_exchange(events: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         ref = ev.get("uuid") if role == "user" else (ev.get("message") or {}).get("id")
         ref, at = ref or payload.get("id"), ev.get("timestamp") or ev.get("normalized_timestamp")
         if role == "user" and (text if typed else _is_request(ev, text)):
-            # The session page has no record of a message typed meanwhile, so link to the reply it came after.
-            link = out["reply_ref"] or out["request_link"] if typed else ref
-            out = {"request": text, "request_at": at, "request_ref": ref, "request_link": link, "reply": None, "reply_at": None, "reply_ref": None}
+            out = {"request": text, "request_at": at, "request_ref": ref, "reply": None, "reply_at": None, "reply_ref": None}
         elif role == "assistant" and text:
             out.update(reply=text, reply_at=at, reply_ref=ref)
     return out

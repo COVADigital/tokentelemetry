@@ -170,6 +170,10 @@ export function normalizeTraceEvents(agent: string | null, data: TraceValue): Ev
       "last-prompt", "permission-mode", "ai-title", "file-history-snapshot",
       "queue-operation", "attachment", "system",
     ]);
+    // What the user types while Claude works is logged as an attachment. Notices
+    // from programs and other agents use the same type, without humanTurn.
+    evts = evts.map((e: TraceValue) => e?.type === "attachment" && e.attachment?.type === "queued_command" && e.attachment.humanTurn === true
+      ? { ...e, type: "user", message: { role: "user", content: e.attachment.prompt } } : e);
     evts = evts.filter((e: TraceValue) => {
       if (NOISE_TYPES.has(e.type)) return false;
       if (e.type === "user" && e.isMeta) return false;
