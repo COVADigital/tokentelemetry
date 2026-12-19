@@ -15,6 +15,7 @@ import {
   flattenVisible,
   isLazyAgent,
   linkedSpanId,
+  recordRef,
   mainTokens,
   matchesFilter,
   peakConcurrency,
@@ -30,6 +31,7 @@ import EventLog from "./EventLog";
 import EvidenceDrawer from "./EvidenceDrawer";
 import WorkspaceDivider from "./WorkspaceDivider";
 import ContentSection from "./ContentSection";
+import { BookmarkContext } from "@/components/saved/BookmarkButton";
 import { SKILL_COLOR, makeColorOf } from "./shared";
 
 export interface TraceViewProps {
@@ -45,8 +47,13 @@ export interface TraceViewProps {
   sourceEvents?: Event[];
   /** Results read from the log, by the call's own id. */
   commands?: SessionCommand[];
+  /** Saved records by address, and the editor for one. */
+  saved?: ReadonlySet<string>;
+  onBookmark?: (span: TraceSpan, ref: string) => void;
   className?: string;
 }
+
+const NONE: ReadonlySet<string> = new Set();
 
 const FILTERS: Array<[TraceFilter, string]> = [
   ["all", "Everything"],
@@ -56,7 +63,7 @@ const FILTERS: Array<[TraceFilter, string]> = [
 
 const MIN_WINDOW = 0.002;
 
-export default function TraceView({ roots, timing, notice, sessionStart, onLoadChild, onJumpToEvent, sourceEvents = [], commands, className = "" }: TraceViewProps) {
+export default function TraceView({ roots, timing, notice, sessionStart, onLoadChild, onJumpToEvent, sourceEvents = [], commands, saved = NONE, onBookmark, className = "" }: TraceViewProps) {
   const searchParams = useSearchParams();
   const location = readWorkspaceLocation(searchParams);
   const view = location.view;
@@ -66,6 +73,10 @@ export default function TraceView({ roots, timing, notice, sessionStart, onLoadC
   const scale = useMemo(() => buildScale([...roots, ...index.agents].map((s): [number, number] => [s.start, s.end])), [roots, index]);
   const colorOf = useMemo(() => makeColorOf(index.agents.map((a) => a.agent?.agentType ?? a.title)), [index]);
   const canLoad = !!onLoadChild;
+  const bookmarking = useMemo(
+    () => (onBookmark ? { refOf: (s: TraceSpan) => recordRef(index, s), saved, edit: onBookmark } : null),
+    [index, saved, onBookmark],
+  );
   const lazyIds = useMemo(() => new Set(index.all.filter((s) => isLazyAgent(s, canLoad)).map((s) => s.id)), [index, canLoad]);
 
   const [expanded, setExpanded] = useState<Set<string>>(() => defaultExpanded(roots));
@@ -300,6 +311,7 @@ export default function TraceView({ roots, timing, notice, sessionStart, onLoadC
   const types = [...new Set(index.agents.map((a) => a.agent?.agentType ?? a.title))];
 
   return (
+    <BookmarkContext.Provider value={bookmarking}>
     <div className={`@container flex min-h-0 flex-col gap-3 ${className}`}>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--tt-border)] pb-3">
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Session workspace views">
@@ -421,6 +433,7 @@ export default function TraceView({ roots, timing, notice, sessionStart, onLoadC
             commands={commands}
           /></EvidenceDrawer>
     </div>
+    </BookmarkContext.Provider>
   );
 }
 

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { TraceSpan } from "./types";
 import { clampWorkspaceSplit, readWorkspaceLocation, updateWorkspaceLocation, windowRows } from "./workspace";
-import { computeRollups } from "./tree";
+import { buildIndex, computeRollups, linkedSpanId, recordRef } from "./tree";
 
 function span(id: string, kind: TraceSpan["kind"], children: TraceSpan[] = [], extra: Partial<TraceSpan> = {}): TraceSpan {
   return { id, kind, title: id, start: 0, end: 1, children, ...extra };
@@ -43,4 +43,24 @@ test("workspace divider keeps both panes usable and rejects invalid widths", () 
   assert.equal(clampWorkspaceSplit(99, 1000), 66.8);
   assert.equal(clampWorkspaceSplit(34, 1400), 34);
   assert.equal(clampWorkspaceSplit(Number.NaN, 1000), 34);
+});
+
+test("a saved record is found by the agent's own id, even after positions shift or inside a subagent", () => {
+  const child = span("agent-9/tool-1", "tool", [], { ref: "toolu_child" });
+  const build = (shift: number, loaded: boolean) => buildIndex([
+    span(`turn-${shift}`, "turn", [
+      span(`tool-${shift + 1}`, "tool", [], { ref: "toolu_a" }),
+      span("agent-9", "agent", loaded ? [child] : [], { ref: "toolu_b", agent: { agentType: "x", childId: "abc", loaded } }),
+    ], { ref: "uuid-1" }),
+  ]);
+  const before = build(0, true);
+  assert.equal(recordRef(before, before.byId.get("tool-1")!), "toolu_a");
+  assert.equal(recordRef(before, child), "abc/toolu_child");
+  assert.equal(recordRef(before, span("x", "llm")), null);
+  const after = build(40, true);
+  assert.equal(linkedSpanId(after, "ref:toolu_a"), "tool-41");
+  assert.equal(linkedSpanId(after, "ref:abc/toolu_child"), "agent-9/tool-1");
+  assert.equal(linkedSpanId(build(40, false), "ref:abc/toolu_child"), "agent-9/ref:abc/toolu_child"); // asks for the subagent
+  assert.equal(linkedSpanId(after, "ref:gone"), null);
+  assert.equal(linkedSpanId(after, "tool-41"), "tool-41");
 });

@@ -28,8 +28,23 @@ export interface TraceIndex {
 /** The span a URL names. `ref:<id>` uses the agent's own record id and is null when the log no longer has it. */
 export function linkedSpanId(index: TraceIndex, span: string | null): string | null {
   if (!span?.startsWith("ref:")) return span;
-  const ref = span.slice(4);
-  return index.all.find((s) => s.ref === ref || s.agent?.childId === ref)?.id ?? null;
+  const path = span.slice(4).split("/");
+  const last = path.pop()!;
+  // A record inside a subagent is "<subagent>/<id>". While that recording is
+  // unloaded, an id under its span makes the workspace fetch it.
+  for (const child of path) {
+    const agent = index.agentByChild.get(child);
+    if (agent && !agent.agent?.loaded) return `${agent.id}/${span}`;
+  }
+  return index.all.find((s) => s.ref === last || s.agent?.childId === last)?.id ?? null;
+}
+
+/** The lasting address of a record, or null when the agent gave it no id. */
+export function recordRef(index: TraceIndex, span: TraceSpan): string | null {
+  if (!span.ref) return null;
+  const path = [span.ref];
+  for (let a = ownerAgent(index, span); a; a = ownerAgent(index, a)) if (a.agent?.childId) path.unshift(a.agent.childId);
+  return path.join("/");
 }
 
 export function buildIndex(roots: TraceSpan[]): TraceIndex {

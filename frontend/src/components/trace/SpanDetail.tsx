@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Check, Copy, ExternalLink, ZoomIn } from "lucide-react";
 import { Badge } from "@/components/ui";
+import BookmarkButton from "@/components/saved/BookmarkButton";
 import { STATE, commandFacts, type SessionCommand } from "@/lib/commands";
 import type { TraceSpan } from "@/lib/traceTree/types";
 import {
@@ -226,6 +227,7 @@ export default function SpanDetail(p: Props) {
         {span.kind === "agent" && !span.error && <Tag>{span.agent?.background ? "background" : "foreground"}</Tag>}
         {span.kind === "skill" && span.skill?.via === "command" && <Tag>typed</Tag>}
         {span.error && <Tag color="var(--tt-danger-fg)">error</Tag>}
+        <BookmarkButton span={span} className="ml-auto" />
       </div>
       <h2 className="break-words text-base font-semibold text-[var(--tt-fg)]">{span.kind === "skill" ? (span.skill?.name ?? span.title) : span.title}</h2>
       {body}

@@ -153,6 +153,7 @@ function build(events: Event[], delegation: TraceValue | null): TraceSpan[] {
   let lastRecord = 0;
   let pending: TraceSpan[] = [];
   let text = "";
+  let textRef: string | undefined; // id of the message that text came from
   // Per-response content: response_item messages are canonical, AgentMessage items mirror them.
   let respMsgs: TraceValue[] = [];
   let itemMsgs: TraceValue[] = [];
@@ -188,6 +189,8 @@ function build(events: Event[], delegation: TraceValue | null): TraceSpan[] {
       children: pending, tokens, eventIndex: i, approxStart: true,
     };
     if (text) span.label = collapse(text);
+    span.ref = textRef;
+    textRef = undefined;
     const output = joinBlocks(respMsgs.length ? respMsgs : itemMsgs);
     const reasoning = joinBlocks(responseThoughts.length ? responseThoughts : thoughts);
     if (output !== undefined || reasoning !== undefined) {
@@ -320,6 +323,7 @@ function build(events: Event[], delegation: TraceValue | null): TraceSpan[] {
         cur.turnKind = "prompt";
         cur.title = `User prompt ${++promptCount}`;
         cur.label = collapse(prompt);
+        cur.ref = p.item?.id ?? p.id;
         cur.content = { input: p?.item?.content ?? p.content };
       }
       boundary = t;
@@ -339,6 +343,7 @@ function build(events: Event[], delegation: TraceValue | null): TraceSpan[] {
       if (open && n) nested.set(open.span.id, [...(nested.get(open.span.id) || []), n]);
       if (p.item.type === "AgentMessage") {
         if (!text) text = partsText(p.item.content);
+        textRef ??= p.item.id;
         if (!isCipher(partsText(p.item.content))) itemMsgs.push(p.item.content);
       } else if (p.item.type === "Reasoning" && Array.isArray(p.item.summary_text) && p.item.summary_text.length) {
         thoughts.push(p.item.summary_text);
@@ -347,6 +352,7 @@ function build(events: Event[], delegation: TraceValue | null): TraceSpan[] {
       responseThoughts.push(p.summary);
     } else if (e.type === "response_item" && p?.type === "message" && p.role === "assistant") {
       text = partsText(p.content) || text;
+      textRef ??= p.id;
       if (!isCipher(partsText(p.content))) respMsgs.push(p.content);
     }
 

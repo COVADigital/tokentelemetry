@@ -11,7 +11,7 @@ import yaml
 import sqlite3
 from pathlib import Path
 from typing import Callable, List, Optional, Dict, Any, Set, Iterable, Tuple
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime, timezone, timedelta, time as _dtime
 from threading import Lock
 from urllib.parse import unquote, quote
@@ -11741,6 +11741,95 @@ async def session_subagent_trace(session_id: str, agent_id: str, agent: str):
     return {"error": "Invalid agent"}
 
 
+class BookmarkIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=200)
+    agent: str = Field(min_length=1, max_length=40)
+    ref: str = Field(default="", max_length=400)
+    kind: str = Field(default="session", max_length=20)
+    tag: str = ""
+    label: str = Field(min_length=1, max_length=200)
+    note: str = Field(default="", max_length=10_000)
+    excerpt: str = Field(default="", max_length=600)
+    recorded_at: Optional[str] = Field(default=None, max_length=40)
+
+
+async def _known_sessions() -> List[Dict[str, Any]]:
+    """The last session list, however old, so saving a note never waits for a
+    scan. Good enough for titles and projects."""
+    return _sessions_cache.get("data") or await get_sessions_cached()
+
+
+def _bookmark_status(session_id: str, agent: str, refs: List[str]) -> Dict[str, str]:
+    """found / not_found / log_gone for each saved record of one session."""
+    if agent == "claude":
+        main_file = _resolve_transcript_path(agent, session_id)
+        files = [main_file] + [f for _, f in _claude_subagent_files(session_id)] if main_file else []
+    elif agent == "codex":
+        files = list(_codex_rollout_files(session_id))
+        for child in {r.rsplit("/", 2)[-2] for r in refs if files and "/" in r}:
+            files += _codex_rollout_files(child)
+    else:
+        return {}  # only whole sessions can be saved for other agents
+    if not files:
+        return {r: "log_gone" for r in [*refs, ""]}
+
+    def lines():
+        for f in files:
+            with _open_maybe_zst(f) as fh:
+                yield fh
+    hits = _workbench.find_refs(refs, lines())
+    return {"": "found", **{r: "found" if ok else "not_found" for r, ok in hits.items()}}
+
+
+@app.get("/bookmarks")
+async def list_bookmarks(session_id: Optional[str] = None, check: bool = False):
+    """Saved records and sessions. `check=true` also looks in each log for the
+    saved record and adds `status` (found, not_found, log_gone, unchecked)."""
+    rows = await _asyncio.to_thread(_workbench.bookmarks, session_id)
+    if not check:
+        return rows
+    live = {(s["agent"], s["id"]): s for s in await _known_sessions()}
+    by_session: Dict[tuple, List[Dict[str, Any]]] = {}
+    for r in rows:
+        by_session.setdefault((r["agent"], r["session_id"]), []).append(r)
+
+    def look() -> None:
+        for (agent, sid), items in by_session.items():
+            try:
+                status = _bookmark_status(sid, agent, [i["ref"] for i in items if i["ref"]])
+            except OSError:
+                status = {}
+            s = live.get((agent, sid))
+            for i in items:
+                i["status"] = status.get(i["ref"]) or ("found" if s and not i["ref"] else "unchecked")
+                if s:  # a session can be renamed after it was saved
+                    i["session_title"] = s.get("display") or s.get("text") or i["session_title"]
+    await _asyncio.to_thread(look)
+    return rows
+
+
+@app.post("/bookmarks")
+async def save_bookmark(b: BookmarkIn):
+    """Save a record or a whole session (empty `ref`), or update its label, tag and note."""
+    if b.tag and b.tag not in _workbench.TAGS:
+        raise HTTPException(status_code=400, detail="Unknown tag")
+    label = b.label.strip()
+    if not label:
+        raise HTTPException(status_code=400, detail="A label is needed")
+    s = next((s for s in await _known_sessions() if s["id"] == b.session_id and s["agent"] == b.agent), {})
+    return await _asyncio.to_thread(_workbench.save_bookmark, {
+        **b.model_dump(), "label": label,
+        "project": s.get("project"), "session_title": s.get("display") or s.get("text"),
+    })
+
+
+@app.delete("/bookmarks/{bookmark_id}")
+def delete_bookmark(bookmark_id: int):
+    if not _workbench.delete_bookmark(bookmark_id):
+        raise HTTPException(status_code=404, detail="Not saved")
+    return {"ok": True}
+
+
 @app.get("/sessions/{session_id}/folder")
 async def session_folder(session_id: str, agent: str):
     """The folder and Git branch the log recorded, and whether the folder is
@@ -15656,6 +15745,7 @@ import summaries as _summaries
 import session_folder as _session_folder
 import summary_runs as _summary_runs
 import tool_activity as _tool_activity
+import workbench as _workbench
 from summarizers.probe import probe as _probe_summarizer
 
 _SUMMARIZER_LIMITER = CapacityLimiter(1)

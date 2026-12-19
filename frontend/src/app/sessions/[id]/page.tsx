@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useState, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useState, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowLeft, Brain, Code, MessageSquare, Terminal, User, Users, FileText, Activity, Zap, Info, Sparkles, GitBranch, LayoutPanelLeft, ListMusic, ChevronRight, ChevronLeft, Play, Pause, Wrench, Cpu, AlertTriangle, Hash, Clock, FileCode, Settings2, ChevronDown, ChevronUp, Copy, Check, Maximize2, X, Repeat, Globe, ExternalLink, Target, DollarSign, Filter, ListChevronsDownUp, ListChevronsUpDown, PanelRight } from "lucide-react";
+import { ArrowLeft, Brain, Code, MessageSquare, Terminal, User, Users, FileText, Activity, Zap, Info, Sparkles, GitBranch, LayoutPanelLeft, ListMusic, ChevronRight, ChevronLeft, Play, Pause, Wrench, Cpu, AlertTriangle, Hash, Clock, FileCode, Settings2, ChevronDown, ChevronUp, Copy, Check, Maximize2, X, Repeat, Globe, ExternalLink, Target, DollarSign, Filter, ListChevronsDownUp, ListChevronsUpDown, PanelRight, Bookmark as BookmarkIcon } from "lucide-react";
 import Link from "next/link";
 import { AgentBadge, Badge, Button, Skeleton } from "@/components/ui";
 import AgentSigil from "@/components/icons/AgentSigil";
@@ -25,6 +25,9 @@ import { normalizeTraceEvents, type Event } from "@/lib/traceEvents";
 import { traceAdapter, type TraceSpan } from "@/lib/traceTree";
 import TraceView from "@/components/trace/TraceView";
 import SessionFolder, { type SessionFolderInfo } from "@/components/trace/SessionFolder";
+import BookmarkDialog from "@/components/saved/BookmarkDialog";
+import type { Bookmark, BookmarkTarget } from "@/lib/bookmarks";
+import { formatContent } from "@/lib/traceTree/content";
 import SessionChecks from "@/components/trace/SessionChecks";
 import { refSpan, type SessionCommand, type SessionCommands } from "@/lib/commands";
 import { updateWorkspaceLocation } from "@/lib/traceTree/workspace";
@@ -919,15 +922,32 @@ export default function SessionDetailPage() {
   }, [adapter, baseSpans, fetchedChildren, id]);
   const showTrace = !!adapter && !stepView;
   const commandsRes = useResource<SessionCommands>(agent ? `/sessions/${id}/commands?agent=${agent}` : null);
+  // A link to one record opens at the trace, not at the overview above it.
+  const linksToRecord = searchParams.get("span")?.startsWith("ref:") && searchParams.has("from");
+  const hasTrace = showTrace && traceRoots.length > 0;
+  useEffect(() => {
+    if (linksToRecord && hasTrace) document.getElementById("session-workspace")?.scrollIntoView();
+  }, [linksToRecord, hasTrace, id]);
   const folderRes = useResource<SessionFolderInfo>(agent ? `/sessions/${id}/folder?agent=${agent}` : null);
   // The hook keeps the previous answer while the next one loads.
   const folder = folderRes.data?.session_id === id ? folderRes.data : undefined;
   const commands = commandsRes.data?.session_id === id ? commandsRes.data : undefined;
   const openCheck = (c: SessionCommand) => {
-    const params = updateWorkspaceLocation(new URLSearchParams(window.location.search), { span: refSpan(c.subagent ?? c.ref) });
+    const params = updateWorkspaceLocation(new URLSearchParams(window.location.search), { span: refSpan(c.subagent ? `${c.subagent}/${c.ref}` : c.ref) });
     window.history.replaceState(null, "", `${window.location.pathname}?${params}`);
     document.getElementById("session-workspace")?.scrollIntoView();
   };
+  const { data: bookmarks, refetch: refetchBookmarks } = useResource<Bookmark[]>(`/bookmarks?session_id=${encodeURIComponent(id)}`);
+  const savedRefs = useMemo(() => new Set((bookmarks ?? []).filter((b) => b.session_id === id).map((b) => b.ref)), [bookmarks, id]);
+  const [bookmarkTarget, setBookmarkTarget] = useState<BookmarkTarget | null>(null);
+  const bookmarkSpan = useCallback((span: TraceSpan, ref: string) => {
+    const text = formatContent(span.kind === "turn" ? span.content?.input : span.kind === "llm" ? span.content?.output : undefined, 600).text;
+    const at = adapter?.timing === "real" && span.start > 0 ? new Date(span.start).toISOString() : null;
+    setBookmarkTarget({
+      session_id: id, agent: agent ?? "", ref, kind: span.kind, recorded_at: at,
+      excerpt: (text || [span.title, span.label].filter(Boolean).join(": ")).trim().slice(0, 600),
+    });
+  }, [id, agent, adapter, setBookmarkTarget]);
   const sidebarOpen = showTrace ? traceSidebarOpen : stepSidebarOpen;
   const setSidebarOpen = showTrace ? setTraceSidebarOpen : setStepSidebarOpen;
 
@@ -1121,6 +1141,20 @@ export default function SessionDetailPage() {
                     </>
                   )}
                 </div>
+              )}
+              {agent && (
+                <Button
+                  onClick={() => setBookmarkTarget({
+                    session_id: id, agent, ref: "", kind: "session",
+                    recorded_at: sessionInfo?.timestamp ?? null,
+                    excerpt: String(sessionInfo?.display || sessionInfo?.text || "Session").slice(0, 600),
+                  })}
+                  aria-pressed={savedRefs.has("")}
+                  title={savedRefs.has("") ? "Edit saved session" : "Save this session with a note"}
+                >
+                  <BookmarkIcon size={14} fill={savedRefs.has("") ? "currentColor" : "none"} />
+                  {savedRefs.has("") ? "Saved" : "Save"}
+                </Button>
               )}
               {adapter && (
                 <Button
@@ -1408,6 +1442,8 @@ export default function SessionDetailPage() {
                  onLoadChild={loadChildSpans}
                  onJumpToEvent={openStep}
                  commands={commands?.commands}
+                 saved={savedRefs}
+                 onBookmark={bookmarkSpan}
                  className="mb-8 h-full min-h-[600px]"
                /></div>
              )}
@@ -1647,6 +1683,14 @@ export default function SessionDetailPage() {
 
       {/* Subagent drill-in: slide-over trace viewer. Closing returns to the
           main session exactly where the user left it. */}
+      {bookmarkTarget && (
+        <BookmarkDialog
+          target={bookmarkTarget}
+          saved={bookmarks?.find((b) => b.session_id === id && b.ref === bookmarkTarget.ref)}
+          onClose={() => setBookmarkTarget(null)}
+          onChange={refetchBookmarks}
+        />
+      )}
       {subagentView && agent && (
         <SubagentTraceModal
           key={subagentView.agent_id || subagentView.child_session_id || subagentView.id}

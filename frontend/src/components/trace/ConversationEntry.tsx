@@ -9,6 +9,7 @@ import type { LoadState } from "./SpanTable";
 import InlineEvidence from "./InlineEvidence";
 import ConversationMarkdown from "./ConversationMarkdown";
 import ContentModal from "./ContentModal";
+import BookmarkButton from "@/components/saved/BookmarkButton";
 import RecordedReasoning from "./RecordedReasoning";
 
 export interface ConversationEntryProps {
@@ -61,6 +62,7 @@ function ConversationEntry({ span, depth, agentColor, selected, real, evidenceOp
           </div>
           <div className="flex shrink-0 items-center gap-1">
           {hasResponse && <button type="button" aria-label="Expand response in modal" title="Open expanded response" onClick={() => setExpandedResponse(true)} className="mt-0.5 rounded-md p-1.5 text-[var(--tt-fg-muted)] hover:bg-[var(--tt-raised)] hover:text-[var(--tt-brand)]"><Maximize2 size={14} /></button>}
+          <BookmarkButton span={span} className="mt-0.5" />
           <button type="button" aria-label={`Inspect ${span.title}`} title="Open full evidence" onClick={() => onInspect(span.id)} className="mt-0.5 shrink-0 rounded-md p-1.5 text-[var(--tt-fg-dim)] transition-colors hover:bg-[var(--tt-raised)] hover:text-[var(--tt-brand)] focus-visible:outline focus-visible:outline-[var(--tt-border-focus)]"><FileSearch size={14} /></button>
           </div>
         </div>

@@ -166,6 +166,7 @@ function buildSpans(shape: Shape, events: Event[], delegation: TraceValue | null
     if (kind === "prompt") promptCount += 1;
     const span: TraceSpan = {
       id: `turn-${index}`,
+      ref: events[index]?.uuid,
       kind: "turn",
       title: kind === "notification" ? "Notification" : isTask ? "Task" : `User prompt ${promptCount}`,
       label,
@@ -266,6 +267,7 @@ function buildSpans(shape: Shape, events: Event[], delegation: TraceValue | null
     if (!span) {
       span = {
         id: `llm-${index}`,
+        ref: id,
         kind: "llm",
         title: clean(msg.model, 60) || "assistant",
         start: Math.min(prevTime ?? t, t),

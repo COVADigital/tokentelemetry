@@ -7,3 +7,4 @@ export { Section } from "./Section";
 export { EmptyState } from "./EmptyState";
 export { Skeleton } from "./Skeleton";
 export { Table, THead, TBody, TR, TH, TD } from "./Table";
+export { Dialog, fieldClass } from "./Dialog";
