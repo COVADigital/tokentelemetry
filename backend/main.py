@@ -37,6 +37,7 @@ import harness_panels
 import codex_goals
 import hermes_telemetry as _ht
 import session_links
+import running_sessions
 from redact import redact
 import hashlib
 
@@ -11977,6 +11978,52 @@ def _resume_payload(project: str, sessions: List[Dict[str, Any]]) -> Dict[str, A
             s[field] = _project_resume_mod.first_lines(s[field], 600) if s[field] else None
     cfg = _summaries.load_config()
     return {**out, "drafts_with": (cfg.get("model") or cfg.get("backend")) if cfg.get("enabled") and cfg.get("backend") else None}
+
+
+def _recent_codex(known: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Main Codex sessions whose log was written to in the last few minutes."""
+    now, found = _time.time(), {}
+    for f in _codex_rollout_files():
+        try:
+            age = max(0, int(now - f.stat().st_mtime))
+            sid = _codex_rollout_sid(f)
+            if age > running_sessions.RECENT_SECONDS or not sid or (known.get(sid) or {}).get("parent_session_id"):
+                continue
+            with _open_maybe_zst(f) as fh:
+                meta = (json.loads(fh.readline()).get("payload") or {})
+        except (OSError, ValueError, AttributeError):
+            continue
+        source = meta.get("source")
+        if isinstance(source, dict) and "subagent" in source:
+            continue
+        if sid not in found or age < found[sid]["seconds"]:
+            found[sid] = {"id": sid, "agent": "codex", "cwd": meta.get("cwd"), "status": "recent", "seconds": age, "background": False}
+    return list(found.values())
+
+
+@app.get("/running")
+async def running_now():
+    """Sessions that are open now. `checked` is false where other programs can't be seen."""
+    if Path("/.dockerenv").exists():
+        return {"checked": False, "sessions": [], "unreadable": 0}
+    sessions = await _known_sessions()
+
+    def look():
+        known = {a: {s["id"]: s for s in sessions if s["agent"] == a} for a in ("claude", "codex")}
+        claude, unreadable = running_sessions.claude_sessions(CLAUDE_DIR)
+        rows = []
+        for r in claude + _recent_codex(known["codex"]):
+            s = known[r["agent"]].get(r["id"])
+            cwd, name = r.pop("cwd"), r.pop("name", None)
+            # Claude's own name for the session follows what it is about; the first message may be a paste.
+            rows.append({**r, "title": name or (s or {}).get("display") or (s or {}).get("text"),
+                         "project": s["project"] if s else canonical_project(canonical_repo(cwd)) if cwd else None,
+                         "has_page": s is not None})
+        order = ("approval", "waiting", "busy", "open", "idle", "recent")
+        return {"checked": True, "unreadable": unreadable,
+                "sessions": sorted(rows, key=lambda r: (order.index(r["status"]), r["seconds"] or 0))}
+
+    return await _asyncio.to_thread(look)
 
 
 @app.get("/projects/resume")

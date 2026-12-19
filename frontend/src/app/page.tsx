@@ -28,6 +28,7 @@ import type { PanelSummary } from "@/lib/agentPanel";
 import { splitSubagents, subagentSummary } from "@/lib/subagents";
 import { useShowSubagents } from "@/lib/subagentPref";
 import { SubagentCount } from "@/components/SubagentCount";
+import RunningNow from "@/components/RunningNow";
 import {
   PageHeader, StatTile, Section, Card, CardHeader, CardTitle, CardEyebrow,
   Table, THead, TBody, TR, TH, TD, AgentBadge, Badge, Button, EmptyState, Skeleton,
@@ -153,6 +154,8 @@ export default function Home() {
           </>
         }
       />
+
+      <RunningNow />
 
       {/* KPI strip */}
       <Section title="Key metrics">

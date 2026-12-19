@@ -10,6 +10,7 @@ import {
   Table, THead, TBody, TR, TH, TD,
 } from "@/components/ui";
 import { useProject } from "../_lib/project-context";
+import RunningNow from "@/components/RunningNow";
 import WhereYouLeftOff from "@/components/projects/WhereYouLeftOff";
 import { ProjectKnowledgeCard } from "@/components/recall/ProjectKnowledgeCard";
 import { useScrollState } from "@/lib/useScrollState";
@@ -44,6 +45,7 @@ export default function ActivityTab() {
 
   return (
     <>
+    <RunningNow project={decodedPath} />
     <WhereYouLeftOff key={decodedPath} project={decodedPath} />
     <ProjectKnowledgeCard project={decodedPath} />
     <Card padding="none">
