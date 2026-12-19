@@ -128,7 +128,7 @@ export function BackupSettings() {
                 <li key={f.name} className="flex justify-between gap-4"><span>{f.about} <span className="font-mono text-[11px] text-[var(--tt-fg-dim)]">{f.name}</span></span><span className="tabular shrink-0">{formatBytes(f.size)}</span></li>
               ))}
             </ul>
-            <p className="mt-3 leading-relaxed text-[var(--tt-fg-muted)]">Backups are not encrypted and can hold your conversations, so keep them somewhere private. Old ones are never deleted for you.</p>
+            <p className="mt-3 leading-relaxed text-[var(--tt-fg-muted)]">Backups are not encrypted and can hold your conversations, so keep them somewhere private. The dashboard never deletes old ones, but a program that makes backups for you on a schedule may keep only the newest.</p>
             <h4 className="mt-4 font-medium text-[var(--tt-fg)]">Not in a backup</h4>
             <ul className="mt-2 list-disc space-y-1.5 pl-4 leading-relaxed text-[var(--tt-fg-muted)]">{data.not_included.map((t) => <li key={t}>{t}</li>)}</ul>
           </details>

@@ -60,6 +60,7 @@ NOT_INCLUDED = (
     "API keys and access tokens. Enter them again if you restore on another PC; on this PC the current ones stay.",
     "Your coding agents' own logs. Only the transcripts you chose to archive are in the backup.",
     "The Recall search index, caches and plan limits. The app builds these again by itself.",
+    "Notes or settings of another program you open the dashboard in, such as a separate desktop window.",
     "Choices saved in the browser, such as theme, text size and shortcuts.",
 )
 
