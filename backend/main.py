@@ -12152,6 +12152,15 @@ def set_backup_folder(body: BackupFolderIn, request: Request):
     return _backup_call(_backup.choose_folder, body.folder)
 
 
+def _after_restore() -> None:
+    """Drop what this process remembers about the files a restore has replaced."""
+    _summaries._custom_ready.clear()  # the restored file may not have that table yet
+    _summary_runs.interrupt_open()
+    _invalidate_sessions_cache()
+    if _recall_store is not None:
+        _recall_store.set_acceleration(_recall_index.load_settings()["semantic"]["accelerate"])
+
+
 @app.post("/backup/restore")
 def restore_backup(body: RestoreIn, request: Request):
     """Put one of the listed backups back. Copies the current data first."""
@@ -12160,7 +12169,7 @@ def restore_backup(body: RestoreIn, request: Request):
         raise HTTPException(status_code=409, detail="A summary is being written. Restore when it has finished.")
     if _recall_job is not None and _recall_job.status()["state"] == "running":
         raise HTTPException(status_code=409, detail="Recall is indexing. Restore when it has finished.")
-    return _backup_call(_backup.start_restore, body.path, _local_commit())
+    return _backup_call(_backup.start_restore, body.path, _local_commit(), _after_restore)
 
 
 class WorkItemIn(BaseModel):

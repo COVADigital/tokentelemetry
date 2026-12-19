@@ -13,6 +13,8 @@ import backup
 import history_store
 import main
 import notifications
+import summaries
+import summary_runs
 import workbench
 
 
@@ -141,6 +143,44 @@ def test_the_folder_must_be_a_real_one_outside_the_data(home, tmp_path):
     assert "not there" in backup.report()["last_backup"]["error"] and not other.exists()
     backup.choose_folder("")
     assert backup.folder() == home / "backups"
+
+
+@pytest.mark.parametrize("undone", [False, True])
+def test_the_running_app_forgets_what_it_knew_about_the_old_files(home, monkeypatch, undone):
+    monkeypatch.setattr(summaries, "_DB_PATH", home / "summaries.db")
+    monkeypatch.setattr(summary_runs, "_PROCESS", "before")
+    monkeypatch.setitem(main._sessions_cache, "data", ["old"])
+    store = SimpleNamespace(set_acceleration=lambda on: used.append(on))
+    used = []
+    monkeypatch.setattr(main, "_recall_store", store)
+    monkeypatch.setattr(main._recall_index, "load_settings", lambda: {"semantic": {"accelerate": True}})
+    run = summary_runs.queue("s1", "claude", "summary", "fake", None)  # summaries.db from before custom summaries
+    path = make()
+    summary_runs.finish(run, None)
+    summaries.store_custom("s1", "old question", "h", "fake", None, "old answer")
+    if undone:
+        copy, calls = backup._copy_database, []
+
+        def fail_after_summaries(source, target, *args, **kw):
+            calls.append(target.name)
+            if kw.get("finished") and "summaries.db" in calls and target.name == "workbench.db" and "failed" not in calls:
+                calls.append("failed")
+                raise OSError("no room")
+            return copy(source, target, *args, **kw)
+        monkeypatch.setattr(backup, "_copy_database", fail_after_summaries)
+
+    request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={}, url=SimpleNamespace(hostname="localhost"))
+    main.restore_backup(main.RestoreIn(path=path), request)
+    for t in threading.enumerate():
+        if t.name == "tt-restore":
+            t.join()
+    assert bool(backup.report()["last_restore"]["error"]) is undone
+
+    assert [a["answer"] for a in summaries.list_custom("s1")] == (["old answer"] if undone else [])
+    phash = summaries.store_custom("s1", "new question", "h", "fake", None, "new answer")["prompt_hash"]
+    assert summaries.get_custom("s1", phash)["answer"] == "new answer"
+    assert summary_runs.latest("s1")["status"] == ("completed" if undone else "interrupted")
+    assert main._sessions_cache["data"] is None and used == [True]
 
 
 @pytest.mark.parametrize("client, host, headers", [

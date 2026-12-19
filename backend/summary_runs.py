@@ -73,6 +73,12 @@ def _write(sql: str, args: tuple) -> Optional[int]:
         return None
 
 
+def interrupt_open() -> None:
+    """Runs restored from a backup look like this process's own; none of them is still going."""
+    global _PROCESS
+    _PROCESS = uuid.uuid4().hex
+
+
 def queue(session_id: str, agent: str, kind: str, backend: str, model: Optional[str]) -> Optional[int]:
     run = _write(
         "INSERT INTO summary_runs (process, session_id, agent, kind, status, backend, configured_model, queued_at) "

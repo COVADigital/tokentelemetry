@@ -418,14 +418,21 @@ def start_backup(made_with: Optional[str] = None) -> threading.Thread:
     return _start("backup", _size(), work)
 
 
-def start_restore(path: str, made_with: Optional[str] = None) -> threading.Thread:
-    """``path`` has to be one of the backups in ``found()``, so no other folder is ever read."""
+def start_restore(path: str, made_with: Optional[str] = None, after: Callable[[], None] = lambda: None) -> threading.Thread:
+    """``path`` has to be one of the backups in ``found()``, so no other folder is ever read.
+    ``after`` runs once the files are in place, also when the restore failed and was undone."""
     chosen = next((b for b in found() if b["path"] == path), None)
     if not chosen:
         raise BackupError("That backup is not in the backup folder any more.")
     if chosen["problem"]:
         raise BackupError(chosen["problem"])
-    return _start("restore", max(chosen["size"], _size()), lambda step: {"path": path, **_restore(Path(path), made_with, step)})
+
+    def work(step):
+        try:
+            return {"path": path, **_restore(Path(path), made_with, step)}
+        finally:
+            after()
+    return _start("restore", max(chosen["size"], _size()), work)
 
 
 def report() -> Dict[str, Any]:
