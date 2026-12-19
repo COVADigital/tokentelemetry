@@ -24,6 +24,7 @@ import { CostStatus, COST_STATUS_LABELS, COST_STATUS_HINTS, outcomeLabel } from 
 import { normalizeTraceEvents, type Event } from "@/lib/traceEvents";
 import { traceAdapter, type TraceSpan } from "@/lib/traceTree";
 import TraceView from "@/components/trace/TraceView";
+import SessionFolder, { type SessionFolderInfo } from "@/components/trace/SessionFolder";
 import SessionChecks from "@/components/trace/SessionChecks";
 import { refSpan, type SessionCommand, type SessionCommands } from "@/lib/commands";
 import { updateWorkspaceLocation } from "@/lib/traceTree/workspace";
@@ -918,7 +919,9 @@ export default function SessionDetailPage() {
   }, [adapter, baseSpans, fetchedChildren, id]);
   const showTrace = !!adapter && !stepView;
   const commandsRes = useResource<SessionCommands>(agent ? `/sessions/${id}/commands?agent=${agent}` : null);
+  const folderRes = useResource<SessionFolderInfo>(agent ? `/sessions/${id}/folder?agent=${agent}` : null);
   // The hook keeps the previous answer while the next one loads.
+  const folder = folderRes.data?.session_id === id ? folderRes.data : undefined;
   const commands = commandsRes.data?.session_id === id ? commandsRes.data : undefined;
   const openCheck = (c: SessionCommand) => {
     const params = updateWorkspaceLocation(new URLSearchParams(window.location.search), { span: refSpan(c.subagent ?? c.ref) });
@@ -991,6 +994,9 @@ export default function SessionDetailPage() {
                 <h1 className="mb-1.5 max-w-[min(55vw,900px)] truncate text-lg font-semibold tracking-tight text-[var(--tt-fg)]" title={sessionInfo?.display || sessionInfo?.text || "Session workspace"}>{sessionInfo?.display || sessionInfo?.text || "Session workspace"}</h1>
                 <div className="flex items-center gap-2 flex-wrap">
                   {agent && <AgentBadge agent={agent} />}
+                  {folder?.folders[0]?.status === "missing" && (
+                    <Badge variant="warn" size="sm" title={`${folder.folders[0].path} was deleted, moved or renamed`}>Folder missing</Badge>
+                  )}
                   {agent === "copilot" && <CopilotSourceBadge source={sessionInfo?.copilot_source} size="sm" />}
                   {agent === "antigravity" && <AntigravitySourceBadge source={sessionInfo?.antigravity_source} size="sm" />}
                   {agent === "hermes" && <SourceBadge source={sessionInfo?.source_subtype} size="sm" />}
@@ -1548,7 +1554,7 @@ export default function SessionDetailPage() {
                 </button>
              </div>
              <div className="p-5 text-sm leading-6">
-                {sidebarTab === "context" && <ContextPanel ctx={context} />}
+                {sidebarTab === "context" && <ContextPanel folder={folder} ctx={context} />}
                 {sidebarTab === "agents" && (
                   <SubagentsSidebar
                     delegation={delegation}
@@ -2196,7 +2202,7 @@ function SessionUsageSection({ usage }: { usage: SessionUsage }) {
   );
 }
 
-function ContextPanel({ ctx }: { ctx: TraceValue }) {
+function ContextPanel({ ctx, folder }: { ctx: TraceValue; folder?: SessionFolderInfo }) {
   const [copiedId, setCopiedId] = useState(false);
   const hasAny = ctx.model || ctx.cwd || ctx.systemPrompt || ctx.instructions || ctx.sandbox;
   return (
@@ -2250,7 +2256,7 @@ function ContextPanel({ ctx }: { ctx: TraceValue }) {
       <ContextRow k="Sandbox" v={ctx.sandbox} />
       <ContextRow k="Approval Policy" v={ctx.approvalPolicy} />
       <ContextRow k={ctx.reasoningEffortLabel ?? "Reasoning Effort"} v={ctx.reasoningEffort} />
-      <ContextRow k="Working directory" v={ctx.cwd} mono />
+      {folder ? <SessionFolder info={folder} /> : <ContextRow k="Working directory" v={ctx.cwd} mono />}
 
       {ctx.usage && <SessionUsageSection usage={ctx.usage} />}
 

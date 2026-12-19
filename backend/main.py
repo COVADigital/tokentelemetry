@@ -11741,6 +11741,19 @@ async def session_subagent_trace(session_id: str, agent_id: str, agent: str):
     return {"error": "Invalid agent"}
 
 
+@app.get("/sessions/{session_id}/folder")
+async def session_folder(session_id: str, agent: str):
+    """The folder and Git branch the log recorded, and whether the folder is
+    still there. Only paths found in the log are looked at."""
+    meta = await _session_meta(session_id, agent)
+    events = await _asyncio.to_thread(_load_session_detail, session_id, agent, raw=True)
+    if meta is None and not isinstance(events, list):
+        raise HTTPException(status_code=404, detail="Session not found")
+    found = await _asyncio.to_thread(
+        _session_folder.describe, events if isinstance(events, list) else [], (meta or {}).get("project"))
+    return {"session_id": session_id, **found}
+
+
 @app.get("/sessions/{session_id}/commands")
 def session_commands(session_id: str, agent: str):
     """Shell commands a session ran, its Claude subagents included, with the
@@ -15640,6 +15653,7 @@ async def get_config(project: Optional[str] = None):
 from fastapi import Body, HTTPException
 from summarizers import get_summarizer, available_summarizers, SummarizerError, KNOWN_BACKENDS
 import summaries as _summaries
+import session_folder as _session_folder
 import summary_runs as _summary_runs
 import tool_activity as _tool_activity
 from summarizers.probe import probe as _probe_summarizer
