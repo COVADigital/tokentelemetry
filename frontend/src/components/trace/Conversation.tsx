@@ -6,6 +6,8 @@ import { ArrowDownToLine, MessageSquare } from "lucide-react";
 import type { TraceSpan } from "@/lib/traceTree/types";
 import { conversationLayout, conversationRowAt, conversationRows, conversationWindow } from "@/lib/traceTree/conversation";
 import ConversationEntry, { type ConversationEntryProps } from "./ConversationEntry";
+import { fmtClock } from "@/lib/traceTree/timeScale";
+import type { LiveState } from "@/lib/useNewRecords";
 import type { LoadState } from "./SpanTable";
 import type { ColorOf } from "./shared";
 
@@ -20,10 +22,18 @@ interface Props {
   onRetry: (id: string) => void;
   real: boolean;
   colorOf: ColorOf;
+  live?: LiveState;
+}
+
+/** The record that came last, open or not. */
+function lastId(roots: TraceSpan[]): string | null {
+  let span = roots.at(-1);
+  while (span?.children.length) span = span.children.at(-1);
+  return span?.id ?? null;
 }
 
 /** Continuous reading with measured rows: format only nearby payloads. */
-export default function Conversation({ roots, selectedId, expanded, loads, onFollow, onInspect, onToggle, onRetry, real, colorOf }: Props) {
+export default function Conversation({ roots, selectedId, expanded, loads, onFollow, onInspect, onToggle, onRetry, real, colorOf, live }: Props) {
   const rows = useMemo(() => conversationRows(roots, expanded), [roots, expanded]);
   const [evidenceCollapsed, setEvidenceCollapsed] = useState<Set<string>>(new Set());
   const measured = useRef(new Map<string, number>());
@@ -94,6 +104,12 @@ export default function Conversation({ roots, selectedId, expanded, loads, onFol
     });
     return () => cancelAnimationFrame(frame);
   }, [layout, viewport]);
+  // New records arrive below without moving what is being read; the button says they are there.
+  const newest = useMemo(() => lastId(roots), [roots]);
+  const [seen, setSeen] = useState(newest);
+  const atEnd = viewport.top + viewport.height >= layout.total - 80;
+  if (atEnd && seen !== newest) setSeen(newest);
+  const unseen = !!live?.updatedAt && seen !== newest;
   const { first, last } = conversationWindow(layout.offsets, viewport.top, viewport.height);
   const latest = () => {
     const row = rows.at(-1);
@@ -121,7 +137,11 @@ export default function Conversation({ roots, selectedId, expanded, loads, onFol
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Session conversation">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--tt-border)] px-4 py-3">
         <div className="flex min-w-0 items-center gap-3"><span className="hidden size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--tt-border)] bg-[var(--tt-canvas)] text-[var(--tt-fg-muted)] sm:flex"><MessageSquare size={15} /></span><div><h2 className="text-sm font-semibold text-[var(--tt-fg)]">Conversation</h2><p className="mt-0.5 text-xs text-[var(--tt-fg-muted)]">Requests, responses & recorded activity</p></div></div>
-        <button type="button" onClick={latest} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--tt-border)] px-2.5 py-1.5 text-xs text-[var(--tt-fg-muted)] hover:bg-[var(--tt-raised)]"><ArrowDownToLine size={13} /> Latest</button>
+        <div className="flex shrink-0 items-center gap-3">
+          {live?.failed ? <span role="status" className="text-xs text-[var(--tt-warn-fg)]">Not updating, trying again</span>
+            : live?.updatedAt ? <span className="hidden text-xs tabular-nums text-[var(--tt-fg-muted)] sm:inline">Updated {fmtClock(live.updatedAt)}</span> : null}
+          <button type="button" onClick={latest} className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs hover:bg-[var(--tt-raised)] ${unseen ? "border-[var(--tt-border-focus)] text-[var(--tt-brand)]" : "border-[var(--tt-border)] text-[var(--tt-fg-muted)]"}`}><ArrowDownToLine size={13} /> {unseen ? "New below" : "Latest"}</button>
+        </div>
       </div>
       <div ref={boxRef} tabIndex={0} aria-label="Continuous conversation" className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-1 focus-visible:ring-[var(--tt-border-focus)] scrollbar-thin [overflow-anchor:none]"
         onWheel={beginScroll} onTouchMove={beginScroll} onPointerDown={beginScroll} onKeyDown={e => { if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(e.key)) beginScroll(); }}

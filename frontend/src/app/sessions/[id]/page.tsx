@@ -17,6 +17,7 @@ import { USAGE_MISSING_REASON, type UsageMissing } from "@/lib/usageMissing";
 import SummaryPanel from "@/components/summarizer/SummaryPanel";
 import SessionLinksPanel from "@/components/SessionLinksPanel";
 import { apiFetch, artifactUrl, useResource } from "@/lib/api";
+import { useNewRecords } from "@/lib/useNewRecords";
 import { formatTokens, formatCost } from "@/lib/format";
 import { timeAgo } from "@/lib/notifications";
 import { resolveSessionBackTarget } from "@/lib/navigation";
@@ -336,6 +337,9 @@ export default function SessionDetailPage() {
   // Session Context panel still needs turn_context (sandbox / approval policy /
   // reasoning effort). Keep the raw array so the context reads survive.
   const [rawEvents, setRawEvents] = useState<TraceValue[]>([]);
+  // The session those records are from, and a count that goes up to read it all again.
+  const [loadedKey, setLoadedKey] = useState("");
+  const [reading, setReading] = useState(0);
   const [loading, setLoading] = useState(true);
   const [sessionInfo, setSessionInfo] = useState<Session | null>(null);
   const [hermesOverlay, setHermesOverlay] = useState<TraceValue | null>(null);
@@ -435,6 +439,7 @@ export default function SessionDetailPage() {
           const evts = normalizeTraceEvents(agent, data);
           const rawList = Array.isArray(data) ? data : (data?.messages || []);
           setRawEvents(rawList);
+          setLoadedKey(Array.isArray(data) ? `${agent}:${id}` : "");
           setEvents(evts);
           setPlaybackIndex(evts.length);
           setRevealedCount(evts.length);
@@ -473,7 +478,7 @@ export default function SessionDetailPage() {
           .catch(() => setDelegation(null));
       }
     }
-  }, [id, agent]);
+  }, [id, agent, reading]);
 
   // Timeline Auto-play logic
   useEffect(() => {
@@ -930,6 +935,34 @@ export default function SessionDetailPage() {
   useEffect(() => {
     if (linksToRecord && hasTrace) document.getElementById("session-workspace")?.scrollIntoView();
   }, [linksToRecord, hasTrace, id]);
+  // A session that is still running: its new records are added as they are logged.
+  const live = useNewRecords(id, agent, loadedKey === `${agent}:${id}` ? rawEvents.length : null, async (added) => {
+    // First, or a subagent that just started would look like a failed call.
+    const spawned = await apiFetch(`/sessions/${id}/delegation?agent=${agent}`).then((r) => r.json()).catch(() => null);
+    if (spawned?.supported) setDelegation(spawned);
+    const all = [...rawEvents, ...added];
+    const evts = normalizeTraceEvents(agent, all);
+    const grown = (shown: number) => (shown >= events.length ? evts.length : shown);
+    setRawEvents(all);
+    setEvents(evts);
+    setPlaybackIndex(grown);
+    setRevealedCount(grown);
+  }, () => setReading((n) => n + 1));
+  // Totals and checks follow at most once a minute: they take a look at every session.
+  const totalsAt = useRef(0);
+  const refetchCommands = useRef(commandsRes.refetch);
+  useEffect(() => { refetchCommands.current = commandsRes.refetch; });
+  useEffect(() => {
+    if (!live.updatedAt) return;
+    const timer = setTimeout(() => {
+      totalsAt.current = Date.now();
+      refetchCommands.current();
+      apiFetch(`/sessions`).then((r) => r.json())
+        .then((all: Session[]) => { const info = all.find((s) => s.id === id); if (info) setSessionInfo(info); })
+        .catch(() => {});
+    }, Math.max(0, 60_000 - (Date.now() - totalsAt.current)));
+    return () => clearTimeout(timer);
+  }, [live.updatedAt, id]);
   const folderRes = useResource<SessionFolderInfo>(agent ? `/sessions/${id}/folder?agent=${agent}` : null);
   // The hook keeps the previous answer while the next one loads.
   const folder = folderRes.data?.session_id === id ? folderRes.data : undefined;
@@ -1445,6 +1478,7 @@ export default function SessionDetailPage() {
                  key={`${agent}:${id}`}
                  roots={traceRoots}
                  sourceEvents={rawEvents}
+                 live={live}
                  timing={adapter?.timing ?? "real"}
                  notice={adapter?.notice}
                  onLoadChild={loadChildSpans}

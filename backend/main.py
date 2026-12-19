@@ -10497,7 +10497,7 @@ async def invalidate_cache():
 # open; large transcripts (tens of MB) made re-opens slow. Memoize the parsed
 # event list on (mtime_ns, size) so an unchanged file is parsed only once. The key
 # changes the instant the file is appended to, so a live session never goes stale.
-_SESSION_DETAIL_CACHE: Dict[str, Tuple[Tuple[int, int], List[Dict[str, Any]]]] = {}
+_SESSION_DETAIL_CACHE: Dict[str, Tuple[Tuple[int, int], List[Dict[str, Any]], Tuple[int, int, bytes]]] = {}
 _SESSION_DETAIL_CACHE_MAX = 16
 _SESSION_DETAIL_CACHE_LOCK = Lock()
 
@@ -10505,7 +10505,9 @@ _SESSION_DETAIL_CACHE_LOCK = Lock()
 def _parse_session_jsonl_cached(path: Path) -> List[Dict[str, Any]]:
     """Parse a JSONL transcript into normalized event dicts, memoized on file
     identity + (mtime_ns, size). Returns the cached list on a hit (callers must
-    treat it as read-only — the detail endpoint only serializes it)."""
+    treat it as read-only — the detail endpoint only serializes it). A log that
+    only grew since is read on from its last whole line, so following a running
+    session does not parse all of it every few seconds."""
     try:
         st = path.stat()
         stamp = (st.st_mtime_ns, st.st_size)
@@ -10518,12 +10520,27 @@ def _parse_session_jsonl_cached(path: Path) -> List[Dict[str, Any]]:
         if hit is not None and hit[0] == stamp:
             return hit[1]
     events: List[Dict[str, Any]] = []
+    # Bytes and events up to the last whole line, and the bytes just before it.
+    end, whole, mark = 0, 0, b""
+    packed = key.endswith(".zst")
     try:
-        src = _open_maybe_zst(path)
+        src = _open_maybe_zst(path) if packed else open(path, "rb")
     except Exception:
         return events
     with src as f:
+        if not packed and stamp is not None and hit is not None and stamp[1] > hit[0][1] and hit[2][0]:
+            f.seek(hit[2][0] - len(hit[2][2]))
+            if f.read(len(hit[2][2])) == hit[2][2]:
+                end, whole, mark = hit[2]
+                events = hit[1][:whole]
+            else:
+                f.seek(0)
         for line in f:
+            if not packed:
+                ended = line.endswith(b"\n")
+                end += len(line) if ended else 0
+                mark = line[-64:] if ended else mark
+                line = line.decode("utf-8", errors="replace")
             try:
                 data = json.loads(line)
             except Exception:
@@ -10536,11 +10553,13 @@ def _parse_session_jsonl_cached(path: Path) -> List[Dict[str, Any]]:
                 except Exception:
                     pass
             events.append(data)
+            if not packed and ended:
+                whole = len(events)
     if stamp is not None:
         with _SESSION_DETAIL_CACHE_LOCK:
             if key not in _SESSION_DETAIL_CACHE and len(_SESSION_DETAIL_CACHE) >= _SESSION_DETAIL_CACHE_MAX:
                 _SESSION_DETAIL_CACHE.pop(next(iter(_SESSION_DETAIL_CACHE)))
-            _SESSION_DETAIL_CACHE[key] = (stamp, events)
+            _SESSION_DETAIL_CACHE[key] = (stamp, events, (end, whole, mark))
     return events
 
 
@@ -10661,6 +10680,17 @@ def _canonicalize_codex_trace(events: List[Dict[str, Any]]) -> List[Dict[str, An
 @app.get("/sessions/{session_id}")
 async def get_session_detail(session_id: str, agent: str, raw: bool = False):
     return await _asyncio.to_thread(_load_session_detail, session_id, agent, raw=raw)
+
+
+@app.get("/sessions/{session_id}/new")
+async def get_new_records(session_id: str, agent: str, after: int = Query(ge=0)):
+    """The records a session's log gained after the first ``after`` ones, for a page that is already open."""
+    if agent not in ("claude", "codex"):
+        raise HTTPException(status_code=404, detail="This agent's sessions can't be followed.")
+    events = await _asyncio.to_thread(_load_session_detail, session_id, agent, raw=True)
+    if not isinstance(events, list):
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"total": len(events), "events": events[after:]}
 
 
 def _load_session_detail(session_id: str, agent: str, *, raw: bool = False):

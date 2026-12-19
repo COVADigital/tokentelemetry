@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import type { Event } from "@/lib/traceEvents";
 import { readWorkspaceLocation, updateWorkspaceLocation, type WorkspaceView } from "@/lib/traceTree/workspace";
 import type { SessionCommand } from "@/lib/commands";
+import type { LiveState } from "@/lib/useNewRecords";
 import type { TraceSpan, TraceTiming } from "@/lib/traceTree/types";
 import {
   buildIndex,
@@ -43,6 +44,8 @@ export interface TraceViewProps {
   /** Fetch an agent span's own trace; the parent re-renders with new roots when it resolves. */
   onLoadChild?: (span: TraceSpan) => Promise<void>;
   onJumpToEvent?: (eventIndex: number) => void;
+  /** When records were last added to the open page, and whether asking for them fails. */
+  live?: LiveState;
   /** API event records, including metadata filtered out of the readable trace. */
   sourceEvents?: Event[];
   /** Results read from the log, by the call's own id. */
@@ -63,7 +66,7 @@ const FILTERS: Array<[TraceFilter, string]> = [
 
 const MIN_WINDOW = 0.002;
 
-export default function TraceView({ roots, timing, notice, sessionStart, onLoadChild, onJumpToEvent, sourceEvents = [], commands, saved = NONE, onBookmark, className = "" }: TraceViewProps) {
+export default function TraceView({ roots, timing, notice, sessionStart, onLoadChild, onJumpToEvent, sourceEvents = [], live, commands, saved = NONE, onBookmark, className = "" }: TraceViewProps) {
   const searchParams = useSearchParams();
   const location = readWorkspaceLocation(searchParams);
   const view = location.view;
@@ -80,6 +83,14 @@ export default function TraceView({ roots, timing, notice, sessionStart, onLoadC
   const lazyIds = useMemo(() => new Set(index.all.filter((s) => isLazyAgent(s, canLoad)).map((s) => s.id)), [index, canLoad]);
 
   const [expanded, setExpanded] = useState<Set<string>>(() => defaultExpanded(roots));
+  // Turns added while the page is open start out open too.
+  const [known, setKnown] = useState(roots);
+  if (known !== roots) {
+    const before = new Set(known.map((r) => r.id));
+    const added = defaultExpanded(roots.filter((r) => !before.has(r.id)));
+    setKnown(roots);
+    if (added.size) setExpanded((prev) => new Set([...prev, ...added]));
+  }
   const [filter, setFilter] = useState<TraceFilter>("all");
   // `ref:<id>` names a record by the agent's own id, so the link survives re-reading the log.
   const linkedId = useMemo(() => linkedSpanId(index, location.span), [index, location.span]);
@@ -404,7 +415,7 @@ export default function TraceView({ roots, timing, notice, sessionStart, onLoadC
           </>}
         </section>
         {view === "conversation" && <WorkspaceDivider value={splitPercent} onChange={setSplitPercent} container={workspaceRef} />}
-        {view === "conversation" ? <div className={`${card} ${outlineOpen ? "hidden @min-[800px]:flex" : "flex"} min-h-0 min-w-0 overflow-hidden`}><Conversation colorOf={colorOf} roots={roots} selectedId={selectedId} expanded={expanded} loads={loads} onFollow={onSelectReveal} onInspect={inspectEvidence} onToggle={toggle} onRetry={retryChild} real={real} /></div> :
+        {view === "conversation" ? <div className={`${card} ${outlineOpen ? "hidden @min-[800px]:flex" : "flex"} min-h-0 min-w-0 overflow-hidden`}><Conversation colorOf={colorOf} roots={roots} selectedId={selectedId} expanded={expanded} loads={loads} onFollow={onSelectReveal} onInspect={inspectEvidence} onToggle={toggle} onRetry={retryChild} real={real} live={live} /></div> :
         <aside className={`${card} min-h-0 min-w-0 overflow-y-auto overscroll-contain p-3 scrollbar-thin`}>
           {view === "events" ? sourceEvent ? <div className="space-y-3"><h2 className="text-base font-medium text-[var(--tt-fg)]">API event record</h2><p className="text-xs leading-6 text-[var(--tt-fg-muted)]">Event returned by the harness reader. Some harnesses normalize their native records on the backend.</p><ContentSection label="Event payload" value={sourceEvent} plain /></div> : <p className="p-3 text-sm text-[var(--tt-fg-muted)]">Select a record to inspect its payload.</p> : <SpanDetail
             span={selected}

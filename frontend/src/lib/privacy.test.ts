@@ -41,3 +41,8 @@ test("a session's records keep only what the trace is built from", () => {
   assert.match(notice.text, /^<task-notification> Hidden text\S* a0123456789abcdef$/);
   assert.notEqual((mask({ text: "one" }, "/sessions/abc") as { text: string }).text, (mask({ text: "two" }, "/sessions/abc") as { text: string }).text);
 });
+
+test("new records of an open session are hidden the same way as the first ones", () => {
+  const events = [{ type: "user", uuid: "u1", cwd: "/home/dev/code/app", message: { role: "user", content: "Fix /home/dev/code/app/a.ts for dev@example.com" } }];
+  assert.deepEqual(mask({ total: 1, events }, "/sessions/x/new?agent=claude&after=0"), { total: 1, events: mask(events, "/sessions/x?agent=claude") });
+});
