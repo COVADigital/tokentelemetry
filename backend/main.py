@@ -8096,8 +8096,20 @@ _CODEX_CACHE_FIELDS = (
     "text", "tokens_by_day", "tool_counts", "_skill_counts",
     "parent_session_id", "subagent_info", "_raw_cwd", "published_artifacts", "usage_missing",
 )
-# Written into each cache entry; change it when the way usage is counted changes.
-_CODEX_USAGE_RULE = "per-reply records"
+# Written into each cache entry; change it when the way usage or titles are read changes.
+_CODEX_USAGE_RULE = "per-reply records, titles from messages"
+
+
+def _codex_prompt_title(payload: Dict[str, Any]) -> str:
+    """What was asked in a Codex user message, "" for the setup Codex adds itself.
+    Newer Codex logs the prompt only here, without a user_message event."""
+    if payload.get("type") != "message" or payload.get("role") != "user":
+        return ""
+    texts = [str(b.get("text") or "") for b in payload.get("content") or [] if isinstance(b, dict)]
+    if any(t.lstrip().startswith("<user_action>") and "<action>review</action>" in t for t in texts):
+        return "Code review"
+    asked = " ".join(_recall_summaries.person_text(t) for t in texts if not t.lstrip().startswith("# AGENTS.md"))
+    return " ".join(asked.split())[:120]
 
 
 def _codex_usage_parts(u: Dict[str, Any]) -> Tuple[int, int, int]:
@@ -8170,6 +8182,7 @@ def _scan_sessions_sync():
     # metadata from history.jsonl if it happens to exist (legacy installs).
     claude_history = CLAUDE_DIR / "history.jsonl"
     claude_sessions: dict = {}
+    claude_commands: dict = {}  # "/resume" and the like: a title only when nothing else was typed
     # Pre-index Claude session files to avoid recursive glob in loop
     claude_file_map: dict = {}
     try:
@@ -8208,7 +8221,7 @@ def _scan_sessions_sync():
                             claude_sessions[sid] = {
                                 "id": sid, "agent": "claude",
                                 "project": apply_alias(data.get("project", "unknown")),
-                                "timestamp": ts, "display": data.get("display"),
+                                "timestamp": ts, "display": None,
                                 "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
                                 "mcp_tools": [], "has_plan": False, "plans": [],
                                 "model": None, "artifacts": [], "stub": True,
@@ -8220,8 +8233,11 @@ def _scan_sessions_sync():
                                 sess["timestamp"] = ts
                             if data.get("project"):
                                 sess["project"] = apply_alias(data["project"])
-                            if data.get("display") and not sess.get("display"):
-                                sess["display"] = data["display"]
+                        typed = str(data.get("display") or "").strip()
+                        if re.fullmatch(r"/[\w:-]+|exit|quit", typed):
+                            claude_commands.setdefault(sid, typed)
+                        elif typed and not claude_sessions[sid].get("display"):
+                            claude_sessions[sid]["display"] = data["display"]
                     except Exception: continue
         except Exception: pass
 
@@ -8250,6 +8266,10 @@ def _scan_sessions_sync():
                     if sess["project"] != "unknown" and sess.get("display"):
                         break
         except Exception: pass
+
+    for sid, command in claude_commands.items():
+        if not claude_sessions[sid].get("display"):
+            claude_sessions[sid]["display"] = command
 
     # Sort by recency (newest first) — every discovered session is parsed
     # (or cache-hit) below, no truncation. Sorting here only affects the
@@ -8806,6 +8826,8 @@ def _scan_sessions_sync():
                                 _item = data.get("payload") or {}
                                 if _item.get("role") == "assistant" or _item.get("type") in _CODEX_MODEL_ITEMS:
                                     model_replied = True
+                                if not sess.get("text"):
+                                    sess["text"] = _codex_prompt_title(_item) or None
                             if data.get("type") == "token_usage_record":
                                 _rec = data.get("payload") or {}
                                 if _rec.get("thread_id") == sid:
