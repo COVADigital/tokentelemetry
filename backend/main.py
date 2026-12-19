@@ -8029,7 +8029,7 @@ def _apply_claude_cache_hit(sess: Dict[str, Any], cached: Dict[str, Any]) -> Non
 _CODEX_CACHE_FIELDS = (
     "tokens", "model", "models_used", "_provider", "cost", "mcp_tools", "has_plan", "plans",
     "text", "tokens_by_day", "tool_counts", "_skill_counts",
-    "parent_session_id", "subagent_info", "_raw_cwd", "published_artifacts",
+    "parent_session_id", "subagent_info", "_raw_cwd", "published_artifacts", "usage_missing",
 )
 
 
@@ -8047,6 +8047,10 @@ def _codex_usage_parts(u: Dict[str, Any]) -> Tuple[int, int, int]:
     reasoning = u.get("reasoning_output_tokens", 0) or 0
     total = u.get("total_tokens", 0) or 0
     return gross, cached, output + (reasoning if total > gross + output else 0)
+
+
+# Response items only the model can produce: proof that a Codex thread used tokens.
+_CODEX_MODEL_ITEMS = {"function_call", "custom_tool_call", "local_shell_call", "web_search_call", "reasoning"}
 
 
 def _codex_cache_payload(sess: Dict[str, Any]) -> Dict[str, Any]:
@@ -8185,6 +8189,8 @@ def _scan_sessions_sync():
     if claude_sessions:
         for sid, sess in sorted(claude_sessions.items(), key=lambda kv: kv[1]["timestamp"], reverse=True):
             session_file = claude_file_map.get(sid)
+            if not session_file:
+                sess["usage_missing"] = "transcript_gone"  # unknown usage, not zero
             if session_file:
                 # Discover Claude Project Memory artifacts
                 try:
@@ -8676,7 +8682,8 @@ def _scan_sessions_sync():
                 source_mtime = None
 
             cached = scan_cache.read_cache("codex", sid, source_mtime) if source_mtime is not None else None
-            if cached is not None:
+            # Entries written before `usage_missing` existed lack the key: reparse those.
+            if cached is not None and "usage_missing" in cached:
                 _apply_codex_cache_hit(sess, cached)
                 sess["project"] = apply_alias(sess.get("_raw_cwd", "unknown"))
                 sess["stub"] = False
@@ -8691,6 +8698,8 @@ def _scan_sessions_sync():
             day_acc: Dict[str, List[int]] = {}
             forked = False                 # rollout forked from another thread
             saw_response_item = False
+            model_replied = False          # the model produced something, so tokens were used
+            record_days: Dict[str, List[int]] = {}  # per-response token_usage_record, by day
             codex_site_calls: Dict[str, Dict[str, str]] = {}
             codex_site_meta: Dict[str, str] = {}
             published_sites: Dict[str, Dict[str, Any]] = {}
@@ -8736,6 +8745,19 @@ def _scan_sessions_sync():
                             except Exception: continue
                             if data.get("type") == "response_item":
                                 saw_response_item = True
+                                _item = data.get("payload") or {}
+                                if _item.get("role") == "assistant" or _item.get("type") in _CODEX_MODEL_ITEMS:
+                                    model_replied = True
+                            if data.get("type") == "token_usage_record":
+                                _rec = data.get("payload") or {}
+                                if _rec.get("thread_id") == sid:
+                                    try:
+                                        _day = _aware(datetime.fromisoformat(str(data.get("timestamp")).replace('Z', '+00:00'))).strftime("%Y-%m-%d")
+                                    except ValueError:
+                                        _day = sess["timestamp"].strftime("%Y-%m-%d")
+                                    _bucket = record_days.setdefault(_day, [0, 0, 0])
+                                    for k, v in enumerate(_codex_usage_parts(_rec.get("usage") or {})):
+                                        _bucket[k] += v
                             if data.get("type") == "session_meta":
                                 if data["payload"].get("forked_from_id"):
                                     forked = True
@@ -8907,6 +8929,22 @@ def _scan_sessions_sync():
             if published_sites:
                 sess["published_artifacts"] = sorted(
                     published_sites.values(), key=lambda a: str(a.get("timestamp") or ""), reverse=True)
+
+            # An interrupted turn can end before Codex writes its running total; the
+            # per-response records still hold what was used.
+            if not sess["tokens"]["total"] and record_days:
+                day_acc = record_days
+                gross, cached_in, out = (sum(b[k] for b in day_acc.values()) for k in range(3))
+                net = max(0, gross - cached_in)
+                sess["tokens"].update(input=net, cached=cached_in, output=out, total=net + cached_in + out)
+                sess["cost"] = calculate_cost(sess.get("model"), net, out, cached_in, provider=sess.get("_provider"), at=sess["timestamp"])
+            # The model replied but no usage was logged (imported threads, for one,
+            # only carry an estimated context size in `total_tokens`). That is
+            # unknown usage, so it must not read as zero tokens or $0.
+            sess["usage_missing"] = None
+            if not sess["tokens"]["total"] and (model_replied or not rollout_files):
+                sess["usage_missing"] = "not_recorded" if rollout_files else "transcript_gone"
+                sess["cost"] = None
 
             if day_acc:
                 tbd = {}
@@ -12023,7 +12061,8 @@ async def get_projects(include_hidden: bool = False):
         if proj not in projects:
             # Basename that handles both POSIX (/) and Windows (\) separators
             proj_name = (os.path.basename((proj or "").replace("\\", "/").rstrip("/")) or proj or "unknown").strip()
-            projects[proj] = {"name": proj_name, "path": proj, "session_count": 0, "agents": set(), "mcp_tools": set(), "subagent_count": 0, "plan_count": 0, "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0, "cost": 0.0}, "plans": [], "artifacts": []}
+            projects[proj] = {"name": proj_name, "path": proj, "session_count": 0, "agents": set(), "mcp_tools": set(), "subagent_count": 0, "plan_count": 0, "usage_missing_count": 0, "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0, "cost": 0.0}, "plans": [], "artifacts": []}
+        projects[proj]["usage_missing_count"] += bool(s.get("usage_missing"))
         projects[proj]["session_count"] += 1; projects[proj]["agents"].add(s["agent"])
         for t in s.get("mcp_tools", []): projects[proj]["mcp_tools"].add(t)
         if s.get("has_plan"): projects[proj]["plan_count"] += 1
@@ -12121,12 +12160,13 @@ async def get_projects(include_hidden: bool = False):
     hidden_set = hidden
 
     def _aggregate(members: List[dict]) -> dict:
-        agg = {"session_count": 0, "subagent_count": 0, "plan_count": 0,
+        agg = {"session_count": 0, "usage_missing_count": 0, "subagent_count": 0, "plan_count": 0,
                "configured_subagent_count": 0,
                "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0, "cost": 0.0},
                "agents": set(), "mcp_tools": set(), "worktree_count": 0}
         for m in members:
             agg["session_count"] += m.get("session_count", 0)
+            agg["usage_missing_count"] += m.get("usage_missing_count", 0)
             agg["subagent_count"] += m.get("subagent_count", 0)
             agg["plan_count"] += m.get("plan_count", 0)
             agg["configured_subagent_count"] += m.get("configured_subagent_count", 0) or 0
@@ -12148,6 +12188,7 @@ async def get_projects(include_hidden: bool = False):
             "name": c.get("worktree_name") or c["name"],
             "path": c["path"],
             "session_count": c["session_count"],
+            "usage_missing_count": c["usage_missing_count"],
             "tokens": c["tokens"],
             "agents": c["agents"],
             "status": c.get("status", "missing"),
@@ -12165,7 +12206,7 @@ async def get_projects(include_hidden: bool = False):
                 status = "missing"
             parent = {
                 "name": (os.path.basename(repo.replace("\\", "/").rstrip("/")) or repo).strip(),
-                "path": repo, "session_count": 0, "agents": [], "mcp_tools": [],
+                "path": repo, "session_count": 0, "usage_missing_count": 0, "agents": [], "mcp_tools": [],
                 "subagent_count": 0, "plan_count": 0, "configured_subagent_count": 0,
                 "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0, "cost": 0.0},
                 "plans": [], "artifacts": [], "status": status, "hidden": repo in hidden_set,
@@ -14520,6 +14561,12 @@ async def get_analytics(
                 continue  # a zero-value stub must never overwrite a persisted real row
             merged[key] = s  # live wins over stored
     sessions = list(merged.values())
+    # Counted from the live scan, not the store: a session without a transcript is
+    # stored undated, so a date-filtered query would miss it.
+    usage_missing_count = sum(
+        1 for s in await get_sessions_cached()
+        if s.get("usage_missing") and _session_in_filters(s, from_b, to_b, agents, models, projects)
+        and not (merged.get((s.get("agent"), s.get("id")), s).get("tokens") or {}).get("total"))
     by_agent = {}; by_day = {}; by_model = {}
     for s in sessions:
         agent = s["agent"]
@@ -14802,6 +14849,7 @@ async def get_analytics(
             "co2_g": sum(a["co2_g"] for a in by_agent.values()),
             "cache_hit_pct": _cache_hit_pct(total_input, total_cache_reads),
         },
+        "usage_missing_count": usage_missing_count,
         "coverage": history_store.coverage(),
         "granularity": granularity,
         "pricing_updated": PRICING_UPDATED,

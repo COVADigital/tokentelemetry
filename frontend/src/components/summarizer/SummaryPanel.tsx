@@ -21,6 +21,8 @@ import SessionChat from "./SessionChat";
 interface SummaryPanelProps {
   sessionId: string;
   agent: string;
+  /** No token counts were saved, so the brief's zeros are unknowns. */
+  usageMissing?: boolean;
 }
 
 /**
@@ -29,7 +31,7 @@ interface SummaryPanelProps {
  * 4 LLM narrative sections when present. Generate/Regenerate POSTs and shows a
  * loading state for the 10–60s call. Surfaces config-disabled and errors.
  */
-export default function SummaryPanel({ sessionId, agent }: SummaryPanelProps) {
+export default function SummaryPanel({ sessionId, agent, usageMissing }: SummaryPanelProps) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [config, setConfig] = useState<SummarizerConfig | null>(null);
   const [loading, setLoading] = useState(true);
@@ -219,10 +221,16 @@ export default function SummaryPanel({ sessionId, agent }: SummaryPanelProps) {
 
               {/* Token + cost strip */}
               <div className="flex flex-wrap items-center gap-3">
-                <Stat label="Input" value={formatTokens(brief.tokens.input)} />
-                <Stat label="Output" value={formatTokens(brief.tokens.output)} />
-                <Stat label="Total" value={formatTokens(brief.tokens.total)} accent />
-                <Stat label="API equiv." value={formatCost(brief.cost)} icon={<Coins size={11} />} accent />
+                {usageMissing && !brief.tokens.total ? (
+                  <Stat label="Tokens" value="not recorded" />
+                ) : (
+                  <>
+                    <Stat label="Input" value={formatTokens(brief.tokens.input)} />
+                    <Stat label="Output" value={formatTokens(brief.tokens.output)} />
+                    <Stat label="Total" value={formatTokens(brief.tokens.total)} accent />
+                    <Stat label="API equiv." value={formatCost(brief.cost)} icon={<Coins size={11} />} accent />
+                  </>
+                )}
                 <Stat label="User turns" value={brief.user_turns} />
                 {brief.model && (
                   <Badge variant="success" size="xs" className="font-mono normal-case" title={brief.model}>{brief.model}</Badge>

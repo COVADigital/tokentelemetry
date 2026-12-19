@@ -11,6 +11,7 @@ import {
 import { useResource } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatCost, formatTokens } from "@/lib/format";
+import { knownTotal, missingUsageNote } from "@/lib/usageMissing";
 import { Card, AgentBadge } from "@/components/ui";
 import { type BudgetStatus, budgetTone } from "@/lib/budgets";
 import { ProjectProvider, type ProjectData, type SessionRow } from "./_lib/project-context";
@@ -52,6 +53,8 @@ export default function ProjectShellLayout({ children }: { children: React.React
 
   const projectName = projectBasename(decodedPath) || "Unknown Project";
   const totalTokens = sessions.reduce((sum, s) => sum + (s.tokens?.total ?? 0), 0);
+  const usageMissing = sessions.filter((s) => s.usage_missing).length;
+  const usageNote = missingUsageNote(usageMissing);
   const directCost = sessions.reduce((sum, s) => sum + (s.cost ?? 0), 0);
   const subagents = (project?.configured_subagent_count ?? 0) + (project?.subagent_count ?? 0);
   const plansCount = project?.plans?.length ?? 0;
@@ -137,12 +140,13 @@ export default function ProjectShellLayout({ children }: { children: React.React
               <HeaderStat icon={<Clock size={14} />}        label="Sessions"  value={sessions.length} />
               <HeaderStat icon={<Users size={14} />}        label="Subagents" value={subagents}       tone="purple" />
               <HeaderStat icon={<ClipboardList size={14} />} label="Plans"     value={plansCount}      tone="emerald" />
-              <HeaderStat icon={<Zap size={14} />}          label="Tokens"    value={fmtNum(totalTokens)} tone="amber" />
+              <HeaderStat icon={<Zap size={14} />}          label="Tokens"    value={knownTotal(totalTokens, usageMissing, fmtNum)} tone="amber" />
               {budgetPill && (
                 <HeaderStat icon={<Wallet size={14} />} label="Budget" value={budgetPill.value} color={budgetPill.color} />
               )}
             </div>
           </div>
+          {usageNote && <p className="mt-3 text-[12px] leading-relaxed text-[var(--tt-fg-muted)]">{usageNote}</p>}
         </Card>
 
         {/* Worktrees of this repo: navigation + aggregated metrics.
@@ -160,10 +164,10 @@ export default function ProjectShellLayout({ children }: { children: React.React
                   ∑ {project.aggregate.session_count} sessions
                 </span>
                 <span title="Tokens across this repo + all its worktrees">
-                  ∑ {formatTokens(project.aggregate.tokens.total)} tok
+                  ∑ {knownTotal(project.aggregate.tokens.total, project.aggregate.usage_missing_count, formatTokens)} tok
                 </span>
                 <span className="text-amber-300 font-semibold" title="API-equivalent cost across this repo + all its worktrees">
-                  ∑ {formatCost(project.aggregate.tokens.cost)}
+                  ∑ {knownTotal(project.aggregate.tokens.cost, project.aggregate.usage_missing_count, formatCost)}
                 </span>
               </div>
             </div>
@@ -195,11 +199,11 @@ export default function ProjectShellLayout({ children }: { children: React.React
                       )}
                     </div>
                     <div className="text-[10px] text-[var(--tt-fg-dim)] tabular">
-                      {w.session_count} sessions · {formatTokens(w.tokens.total)} tok
+                      {w.session_count} sessions · {knownTotal(w.tokens.total, w.usage_missing_count, formatTokens)} tok
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[11px] tabular text-amber-300 font-semibold">{formatCost(w.tokens.cost)}</span>
+                    <span className="text-[11px] tabular text-amber-300 font-semibold">{knownTotal(w.tokens.cost, w.usage_missing_count, formatCost)}</span>
                     <ChevronRight size={13} className="text-[var(--tt-fg-faint)] group-hover:text-[var(--tt-brand)] group-hover:translate-x-0.5 transition-all" />
                   </div>
                 </Link>

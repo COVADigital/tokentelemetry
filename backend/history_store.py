@@ -44,6 +44,7 @@ SCHEMA_VERSION = 4
 _ECOSYSTEM_KEYS = (
     "skills_used", "mcp_usage", "delegation", "subagent_info", "parent_session_id",
     "loop", "published_artifacts", "tool_errors", "mcp_errors",
+    "usage_missing",
 )
 
 

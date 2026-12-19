@@ -33,6 +33,8 @@ import {
   Table, THead, TBody, TR, TH, TD, AgentBadge, Badge, Button, EmptyState, Skeleton,
 } from "@/components/ui";
 
+import { missingUsageNote, type UsageMissing } from "@/lib/usageMissing";
+
 interface Session {
   id: string;
   agent: string;
@@ -41,7 +43,8 @@ interface Session {
   display?: string;
   text?: string;
   tokens?: { input: number; output: number; cached: number; total: number };
-  cost?: number;
+  cost?: number | null;
+  usage_missing?: UsageMissing | null;
   /** Claude subagent/workflow spend folded into the session total (matches analytics). */
   delegated_cost?: number;
   /** Copilot-only: cli / vscode */
@@ -83,6 +86,7 @@ export default function Home() {
 
   const totalTokens = sessions.reduce((a, s) => a + (s.tokens?.total ?? 0), 0);
   const totalCost   = sessions.reduce((a, s) => a + (s.cost ?? 0) + (s.delegated_cost ?? 0), 0);
+  const usageNote = missingUsageNote(sessions.filter((s) => s.usage_missing).length);
   const projectCount = new Set(sessions.map((s) => s.project)).size;
   const framing = costFraming(billingRes.data?.agents);
 
@@ -188,6 +192,7 @@ export default function Home() {
             Set your plans
           </Link>.
         </p>
+        {usageNote && <p className="mt-1 text-[12px] leading-relaxed text-[var(--tt-fg-muted)]">{usageNote}</p>}
       </Section>
 
       {showLocalPower && <LocalPowerInsights forceShow={true} />}

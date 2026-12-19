@@ -22,7 +22,10 @@ import {
   Table, THead, TBody, TR, TH, TD, AgentBadge, Badge, EmptyState, Skeleton,
 } from "@/components/ui";
 
+import { missingUsageNote } from "@/lib/usageMissing";
+
 interface AnalyticsData {
+  usage_missing_count?: number;
   by_agent: Record<string, AgentStats>;
   by_day: { date: string; total: number; input: number; output: number; cached: number; cost: number }[];
   by_model?: Record<string, AgentStats & { agent: string }>;
@@ -387,6 +390,9 @@ export default function AnalyticsPage() {
             accent="var(--tt-warn)"
           />
         </div>
+        {!!data.usage_missing_count && (
+          <p className="mt-3 text-[12px] leading-relaxed text-[var(--tt-fg-muted)]">{missingUsageNote(data.usage_missing_count)}</p>
+        )}
       </Section>
 
       {/* Daily consumption + agent share */}

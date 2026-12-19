@@ -1,0 +1,21 @@
+// Some sessions have no saved token counts: the agent deleted the transcript, or
+// never logged usage. Their usage is unknown, so it must not read as zero.
+
+export type UsageMissing = "transcript_gone" | "not_recorded";
+
+export const USAGE_MISSING_REASON: Record<UsageMissing, string> = {
+  transcript_gone: "The agent's transcript is no longer on disk, so its token counts can't be read.",
+  not_recorded: "The agent replied in this session but didn't save any token counts.",
+};
+
+/** A total that leaves out sessions with unknown usage: "12M+", or "—" when nothing is known. */
+export function knownTotal(value: number, missing: number | undefined, format: (n: number) => string): string {
+  if (!missing) return format(value);
+  return value > 0 ? `${format(value)}+` : "—";
+}
+
+/** One sentence for next to a total, or null when every session has its counts. */
+export function missingUsageNote(missing: number | undefined): string | null {
+  if (!missing) return null;
+  return `${missing.toLocaleString()} ${missing === 1 ? "session has" : "sessions have"} no saved token counts, so actual tokens and cost may be higher than shown.`;
+}

@@ -321,7 +321,7 @@ def _meta(s: Dict[str, Any], unassigned: str = UNASSIGNED) -> Dict[str, Any]:
         "start_ts": _iso(start),
         "last_ts": _iso(last),
         "tokens": int(_num(total)),
-        "cost": round(_session_cost(s), 4),
+        "cost": None if s.get("usage_missing") else round(_session_cost(s), 4),
         "source_present": True,
         "_last": last,
     }

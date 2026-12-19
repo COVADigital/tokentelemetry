@@ -2,6 +2,8 @@
 
 import { createContext, useContext } from "react";
 
+import type { UsageMissing } from "@/lib/usageMissing";
+
 export interface PlanSnippet {
   session_id: string;
   agent: string;
@@ -40,7 +42,8 @@ export interface SessionRow {
   copilot_source?: string;
   antigravity_source?: string;
   tokens?: { input: number; output: number; cached: number; total: number };
-  cost?: number;
+  cost?: number | null;
+  usage_missing?: UsageMissing | null;
   /* Delegation & ecosystem telemetry (see DESIGN.md) */
   delegation?: {
     supported: boolean;
@@ -128,6 +131,7 @@ export interface WorktreeSummary {
   name: string;
   path: string;
   session_count: number;
+  usage_missing_count?: number;
   tokens: { input: number; output: number; cached: number; total: number; cost: number };
   agents: string[];
   status: string;
@@ -156,6 +160,7 @@ export interface ProjectData {
   worktrees?: WorktreeSummary[];
   aggregate?: {
     session_count: number;
+    usage_missing_count?: number;
     subagent_count: number;
     plan_count: number;
     configured_subagent_count: number;

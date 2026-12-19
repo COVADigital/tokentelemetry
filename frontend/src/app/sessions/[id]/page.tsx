@@ -13,6 +13,7 @@ import SourceBadge from "@/components/SourceBadge";
 import { pluginUsage, sessionUsage, type SessionUsage, type SessionUsageFields, type UsageRow } from "@/lib/sessionUsage";
 import CopilotSourceBadge from "@/components/CopilotSourceBadge";
 import AntigravitySourceBadge from "@/components/AntigravitySourceBadge";
+import { USAGE_MISSING_REASON, type UsageMissing } from "@/lib/usageMissing";
 import SummaryPanel from "@/components/summarizer/SummaryPanel";
 import SessionLinksPanel from "@/components/SessionLinksPanel";
 import { apiFetch, artifactUrl } from "@/lib/api";
@@ -53,6 +54,7 @@ interface PublishedArtifact {
 
 interface Session extends SessionUsageFields {
   id: string;
+  usage_missing?: UsageMissing | null;
   agent: string;
   project: string;
   timestamp: string;
@@ -1015,7 +1017,11 @@ export default function SessionDetailPage() {
             <div className="flex items-center gap-2 flex-wrap justify-end">
               {sessionInfo?.tokens && (
                 <div className="hidden lg:flex items-center gap-3 bg-[var(--tt-sunken)] px-3 h-9 rounded-[var(--tt-radius)] border border-[var(--tt-border)]">
-                  {(agent === "qoder" || agent === "qoder-cn") ? (
+                  {sessionInfo.usage_missing ? (
+                    <div title={USAGE_MISSING_REASON[sessionInfo.usage_missing]}>
+                      <TokenStat label="Tokens" value="not recorded" />
+                    </div>
+                  ) : (agent === "qoder" || agent === "qoder-cn") ? (
                     sessionInfo.tokens && sessionInfo.tokens.total > 0 ? (
                       // A compaction snapshot recorded real token counts; show
                       // them next to the credit spend. Ordinary turns still
@@ -1358,7 +1364,7 @@ export default function SessionDetailPage() {
              {/* Trace summary — narrative + deterministic brief, near the top of the trace */}
              {agent && (
                 <div className="mb-4">
-                  <SummaryPanel key={id} sessionId={id} agent={agent} />
+                  <SummaryPanel key={id} sessionId={id} agent={agent} usageMissing={!!sessionInfo?.usage_missing} />
                 </div>
               )}
              {/* Delegated work — subagent spawns and what they actually cost */}

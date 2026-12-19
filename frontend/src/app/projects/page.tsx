@@ -20,12 +20,15 @@ import {
   Table, THead, TBody, TR, TH, TD,
 } from "@/components/ui";
 
+import { knownTotal, missingUsageNote } from "@/lib/usageMissing";
+
 interface Tokens { input: number; output: number; cached: number; total: number; cost: number }
 
 interface WorktreeSummary {
   name: string;
   path: string;
   session_count: number;
+  usage_missing_count?: number;
   tokens: Tokens;
   agents: string[];
   status: string;
@@ -33,6 +36,7 @@ interface WorktreeSummary {
 
 interface Aggregate {
   session_count: number;
+  usage_missing_count?: number;
   subagent_count: number;
   plan_count: number;
   configured_subagent_count: number;
@@ -46,6 +50,7 @@ interface Project {
   name: string;
   path: string;
   session_count: number;
+  usage_missing_count?: number;
   agents: string[];
   mcp_tools: string[];
   subagent_count: number;
@@ -87,6 +92,8 @@ export default function ProjectsPage() {
 
   // Restore scroll position when data fetch is complete
   useScrollState("key_projects_page", !loading);
+
+  const usageNote = missingUsageNote(projects.reduce((n, p) => n + (p.usage_missing_count ?? 0), 0));
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim();
@@ -176,6 +183,12 @@ export default function ProjectsPage() {
         </div>
       </div>
 
+      {usageNote && (
+        <p className="text-[12px] leading-relaxed text-[var(--tt-fg-muted)]">
+          {usageNote} Affected totals are marked “+”, or “—” when nothing was saved.
+        </p>
+      )}
+
       {/* Results */}
       {loading ? (
         <ProjectsLoading view={view} />
@@ -245,8 +258,8 @@ export default function ProjectsPage() {
                     {(p.configured_subagent_count ?? 0) + (p.subagent_count ?? 0)}
                   </TD>
                   <TD className="text-right tabular text-[var(--tt-fg)]">{p.plan_count || 0}</TD>
-                  <TD className="text-right tabular text-[var(--tt-fg-muted)]">{formatTokens(p.tokens?.total ?? 0)}</TD>
-                  <TD className="text-right pr-5 tabular text-[var(--tt-fg)] font-semibold">{formatCost(p.tokens?.cost ?? 0)}</TD>
+                  <TD className="text-right tabular text-[var(--tt-fg-muted)]" title={missingUsageNote(p.usage_missing_count) ?? undefined}>{knownTotal(p.tokens?.total ?? 0, p.usage_missing_count, formatTokens)}</TD>
+                  <TD className="text-right pr-5 tabular text-[var(--tt-fg)] font-semibold" title={missingUsageNote(p.usage_missing_count) ?? undefined}>{knownTotal(p.tokens?.cost ?? 0, p.usage_missing_count, formatCost)}</TD>
                 </TR>
               ))}
             </TBody>
@@ -359,7 +372,7 @@ function ProjectCard({ project }: { project: Project }) {
             {worktrees.length} {worktrees.length === 1 ? "worktree" : "worktrees"}
             {agg && (
               <span className="text-[var(--tt-fg-faint)]">
-                · repo total ∑ {formatCost(agg.tokens.cost)}
+                · repo total ∑ {knownTotal(agg.tokens.cost, agg.usage_missing_count, formatCost)}
               </span>
             )}
           </button>
@@ -378,7 +391,7 @@ function ProjectCard({ project }: { project: Project }) {
                     )}
                   </span>
                   <span className="shrink-0 tabular text-[var(--tt-fg-dim)]">
-                    {w.session_count}s · {formatCost(w.tokens.cost)}
+                    {w.session_count}s · {knownTotal(w.tokens.cost, w.usage_missing_count, formatCost)}
                   </span>
                 </Link>
               ))}
@@ -387,12 +400,12 @@ function ProjectCard({ project }: { project: Project }) {
         </div>
       )}
 
-      <div className="mt-auto grid grid-cols-4 gap-px bg-[var(--tt-border)] border-t border-[var(--tt-border)]">
+      <div className="mt-auto grid grid-cols-[1fr_1fr_1fr_1.4fr] gap-px bg-[var(--tt-border)] border-t border-[var(--tt-border)]">
         <Stat label="Sessions" value={sessionCount} />
         <Stat label="Subs"     value={subCount}       />
         <Stat label="Plans"    value={planCount}  />
-        <Stat label="API equiv." value={formatCost(cost)}
-              hint={tokens ? formatTokens(tokens) : undefined} />
+        <Stat label="API equiv." value={knownTotal(cost, project.usage_missing_count, formatCost)}
+              hint={tokens ? knownTotal(tokens, project.usage_missing_count, formatTokens) : undefined} />
       </div>
     </Card>
   );
