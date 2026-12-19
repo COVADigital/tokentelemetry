@@ -15002,10 +15002,21 @@ def _compute_budget_status(budget: Dict[str, Any], sessions: List[Dict[str, Any]
             continue
         if ts_local < start:
             continue
-        if not _session_matches_filters(s, filters):
+        if not _session_matches_filters(s, {k: v for k, v in filters.items() if k != "model"}):
             continue
-        cost = float(s.get("cost", 0.0) or 0.0)
-        toks = int((s.get("tokens") or {}).get("total", 0) or 0)
+        # Subagents that are no sessions of their own (Claude) are counted on
+        # their parent, as in /analytics, and under their own model.
+        if "model" in filters:
+            own = (s.get("model") or "") == filters["model"]
+            deleg = (s.get("delegated_by_model") or {}).get(filters["model"]) or {}
+            deleg_cost, deleg_toks = deleg.get("cost"), deleg.get("total")
+        else:
+            own = True
+            deleg_cost, deleg_toks = s.get("delegated_cost"), (s.get("tokens") or {}).get("delegated_total")
+        if not (own or deleg_cost or deleg_toks):
+            continue
+        cost = float((own and s.get("cost")) or 0.0) + float(deleg_cost or 0.0)
+        toks = int((own and (s.get("tokens") or {}).get("total")) or 0) + int(deleg_toks or 0)
         used += cost if limit_type == "usd" else toks
         sessions_in_window += 1
         a = s.get("agent", "unknown")
