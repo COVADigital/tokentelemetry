@@ -1,5 +1,6 @@
 """Bookmarks: stable references, and an honest answer when one is gone."""
 import asyncio
+import contextlib
 import json
 
 import pytest
@@ -69,3 +70,62 @@ def test_bad_input_is_refused(home):
             save(**kw)
     with pytest.raises(ValueError):
         main.BookmarkIn(session_id="s1", agent="claude", label="x" * 201)
+
+
+def test_work_item_adds_up_what_is_known_and_counts_what_is_not(home, monkeypatch):
+    import history_store
+    live = [
+        {"id": "a", "agent": "claude", "project": "/w/app", "text": "A", "timestamp": "2026-01-02T00:00:00Z",
+         "tokens": {"total": 100, "delegated_total": 20}, "cost": 1.0, "delegated_cost": 0.5},
+        {"id": "b", "agent": "codex", "project": "/w/app", "text": "B", "timestamp": "2026-01-03T00:00:00Z", "tokens": {"total": 10}, "cost": None},
+        {"id": "b1", "agent": "codex", "parent_session_id": "b", "tokens": {"total": 5}, "cost": 0.25},
+        {"id": "b2", "agent": "codex", "parent_session_id": "b1", "tokens": {"total": 1}, "cost": 0.25},
+        {"id": "c", "agent": "claude", "project": "/w/app", "text": "C", "tokens": {"total": 0}, "usage_missing": "transcript_gone"},
+        {"id": "other", "agent": "claude", "tokens": {"total": 999}, "cost": 9.0},
+    ]
+
+    async def sessions(*a, **k):
+        return live
+    monkeypatch.setattr(main, "get_sessions_cached", sessions)
+    monkeypatch.setattr(history_store, "query", lambda **k: [])
+    item = main.create_work_item(main.WorkItemIn(title=" Fix the updater "))["id"]
+    for sid, agent in (("a", "claude"), ("b", "codex"), ("b1", "codex"), ("c", "claude")):
+        asyncio.run(main.add_work_item_session(item, main.WorkItemSessionIn(session_id=sid, agent=agent)))
+
+    def got():
+        return asyncio.run(main.list_work_items())[0]
+    g = got()
+    assert g["title"] == "Fix the updater" and [s["id"] for s in g["sessions"]][:2] == ["b", "a"]
+    # b2 came from b1, which is a member itself: counted once.
+    assert g["usage"] == {"total": 136, "cost": 2.0, "session_count": 5, "usage_missing_count": 1, "cost_missing_count": 2}
+    assert {s["id"]: s["subagent_sessions"] for s in g["sessions"]} == {"a": 0, "b": 0, "b1": 1, "c": 0}
+
+    # The log of b disappears: unknown, unless the history kept its counts.
+    live[:] = [s for s in live if s["id"] != "b"]
+    assert (got()["usage"]["total"], got()["usage"]["usage_missing_count"]) == (126, 2)
+    monkeypatch.setattr(history_store, "query", lambda **k: [{"id": "b", "tokens": {"total": 10}, "cost": 0.0, "from_history": True}])
+    g = got()
+    assert (g["usage"]["total"], g["usage"]["usage_missing_count"], g["usage"]["cost_missing_count"]) == (136, 1, 2)
+    b = next(s for s in g["sessions"] if s["id"] == "b")
+    assert b["log_gone"] and b["title"] == "B"
+
+    main.remove_work_item_session(item, "a")
+    main.update_work_item(item, main.WorkItemIn(done=True))
+    assert got()["done_at"] and got()["title"] == "Fix the updater" and len(got()["sessions"]) == 3
+    main.delete_work_item(item)
+    assert workbench.work_items() == []
+    with closing_members() as left:
+        assert left == 0
+    for call in (lambda: main.delete_work_item(item), lambda: main.update_work_item(item, main.WorkItemIn(note="x")),
+                 lambda: main.create_work_item(main.WorkItemIn(title=" "))):
+        with pytest.raises(HTTPException):
+            call()
+
+
+@contextlib.contextmanager
+def closing_members():
+    conn = workbench.connect()
+    try:
+        yield conn.execute("SELECT count(*) FROM work_item_sessions").fetchone()[0]
+    finally:
+        conn.close()

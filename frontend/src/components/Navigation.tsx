@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import {
   LayoutDashboard, Folder, History, BarChart3, Activity, Settings2,
-  PanelLeftOpen, PanelLeftClose, Zap, ChevronDown, Bookmark,
+  PanelLeftOpen, PanelLeftClose, Zap, ChevronDown, Bookmark, ListTodo,
 } from "lucide-react";
 import { useResource } from "@/lib/api";
 import { ALL_AGENT_KEYS, getAgent } from "@/lib/agents";
@@ -29,6 +29,7 @@ const LINKS = [
   { name: "Recall",    href: "/recall",   icon: History },
   { name: "Analytics", href: "/analytics", icon: BarChart3 },
   { name: "Local Models", href: "/local-models", icon: Zap },
+  { name: "Work items", href: "/work-items", icon: ListTodo },
   { name: "Saved", href: "/saved", icon: Bookmark },
 ];
 

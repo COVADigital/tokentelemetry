@@ -11830,6 +11830,98 @@ def delete_bookmark(bookmark_id: int):
     return {"ok": True}
 
 
+class WorkItemIn(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+    note: Optional[str] = Field(default=None, max_length=10_000)
+    done: Optional[bool] = None
+
+
+class WorkItemSessionIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=200)
+    agent: str = Field(min_length=1, max_length=40)
+
+
+def _describe_work_item(item: Dict[str, Any], sessions: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """A group with combined usage, from its member sessions and their subagent sessions."""
+    live = {s["id"]: s for s in sessions}
+    members = item.pop("members")
+    gone = [m for m in members if live.get(m["session_id"], {"usage_missing": True}).get("usage_missing")]
+    if gone:  # the agent deleted the log: use the counts the history kept, if any
+        import history_store
+        wanted = {m["session_id"] for m in gone}
+        for s in history_store.query(projects=[m["project"] for m in gone]):
+            if s["id"] in wanted and s["tokens"].get("total"):
+                # The store keeps an unknown price as 0.
+                live[s["id"]] = {**live.get(s["id"], {}), **s, "usage_missing": None, "cost": s.get("cost") or None}
+    root = _workbench.with_subagent_sessions([m["session_id"] for m in members], sessions)
+    rows = []
+    for m in members:
+        s = live.get(m["session_id"])
+        own = [i for i, r in root.items() if r == m["session_id"]]
+        rows.append({
+            "id": m["session_id"], "agent": m["agent"],
+            "project": (s or m).get("project"),
+            "title": (s or {}).get("display") or (s or {}).get("text") or m["session_title"],
+            "timestamp": (s or {}).get("timestamp"), "model": (s or {}).get("model"),
+            "log_gone": s is None or bool(s.get("from_history")) or s.get("usage_missing") == "transcript_gone",
+            "subagent_sessions": len(own) - 1,
+            "usage": _workbench.usage(live.get(i) for i in own),
+        })
+    rows.sort(key=lambda r: str(r["timestamp"] or ""), reverse=True)
+    return {**item, "sessions": rows, "usage": _workbench.usage(live.get(i) for i in root)}
+
+
+@app.get("/work-items")
+async def list_work_items():
+    sessions = await _known_sessions()
+    return await _asyncio.to_thread(lambda: [_describe_work_item(i, sessions) for i in _workbench.work_items()])
+
+
+@app.post("/work-items")
+def create_work_item(body: WorkItemIn):
+    title = (body.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="A title is needed")
+    return {"id": _workbench.add_work_item(title, body.note or "")}
+
+
+@app.patch("/work-items/{item_id}")
+def update_work_item(item_id: int, body: WorkItemIn):
+    title = body.title.strip() if body.title is not None else None
+    if title == "":
+        raise HTTPException(status_code=400, detail="A title is needed")
+    if not _workbench.update_work_item(item_id, title, body.note, body.done):
+        raise HTTPException(status_code=404, detail="No such work item")
+    return {"ok": True}
+
+
+@app.delete("/work-items/{item_id}")
+def delete_work_item(item_id: int):
+    """Removes the group and its note. Sessions are untouched."""
+    if not _workbench.delete_work_item(item_id):
+        raise HTTPException(status_code=404, detail="No such work item")
+    return {"ok": True}
+
+
+@app.post("/work-items/{item_id}/sessions")
+async def add_work_item_session(item_id: int, body: WorkItemSessionIn):
+    s = next((s for s in await _known_sessions() if s["id"] == body.session_id and s["agent"] == body.agent), None)
+    if s is None:
+        raise HTTPException(status_code=404, detail="No such session")
+    ok = await _asyncio.to_thread(_workbench.add_to_work_item, item_id, {
+        "session_id": s["id"], "agent": s["agent"], "project": s.get("project"), "session_title": s.get("display") or s.get("text")})
+    if not ok:
+        raise HTTPException(status_code=404, detail="No such work item")
+    return {"ok": True}
+
+
+@app.delete("/work-items/{item_id}/sessions/{session_id}")
+def remove_work_item_session(item_id: int, session_id: str):
+    if not _workbench.remove_from_work_item(item_id, session_id):
+        raise HTTPException(status_code=404, detail="Not in this work item")
+    return {"ok": True}
+
+
 @app.get("/sessions/{session_id}/folder")
 async def session_folder(session_id: str, agent: str):
     """The folder and Git branch the log recorded, and whether the folder is

@@ -49,6 +49,23 @@ def connect() -> sqlite3.Connection:
                 created_at    TEXT NOT NULL,
                 updated_at    TEXT NOT NULL,
                 UNIQUE (session_id, ref)
+            );
+            CREATE TABLE IF NOT EXISTS work_items (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                title      TEXT NOT NULL,
+                note       TEXT NOT NULL DEFAULT '',
+                done_at    TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS work_item_sessions (
+                item_id       INTEGER NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+                session_id    TEXT NOT NULL,
+                agent         TEXT NOT NULL,
+                project       TEXT,
+                session_title TEXT,
+                added_at      TEXT NOT NULL,
+                PRIMARY KEY (item_id, session_id)
             );"""
         )
         return conn
@@ -81,6 +98,93 @@ def save_bookmark(b: Dict[str, Any]) -> Dict[str, Any]:
 def delete_bookmark(bookmark_id: int) -> bool:
     with closing(connect()) as conn, conn:
         return conn.execute("DELETE FROM bookmarks WHERE id=?", (bookmark_id,)).rowcount > 0
+
+
+def work_items() -> List[Dict[str, Any]]:
+    """Every group with its member sessions, unfinished first, then newest change."""
+    with closing(connect()) as conn:
+        items = [dict(r) for r in conn.execute("SELECT * FROM work_items ORDER BY done_at IS NOT NULL, updated_at DESC, id DESC")]
+        members: Dict[int, List[Dict[str, Any]]] = {}
+        for r in conn.execute("SELECT * FROM work_item_sessions ORDER BY added_at, session_id"):
+            members.setdefault(r["item_id"], []).append(dict(r))
+    return [{**i, "members": members.get(i["id"], [])} for i in items]
+
+
+def add_work_item(title: str, note: str = "") -> int:
+    now = _now()
+    with closing(connect()) as conn, conn:
+        return conn.execute("INSERT INTO work_items (title, note, created_at, updated_at) VALUES (?,?,?,?)",
+                            (title, note, now, now)).lastrowid
+
+
+def update_work_item(item_id: int, title: Optional[str] = None, note: Optional[str] = None, done: Optional[bool] = None) -> bool:
+    now = _now()
+    with closing(connect()) as conn, conn:
+        return conn.execute(
+            "UPDATE work_items SET title=COALESCE(?,title), note=COALESCE(?,note), updated_at=?, "
+            "done_at=CASE ? WHEN 1 THEN COALESCE(done_at,?) WHEN 0 THEN NULL ELSE done_at END WHERE id=?",
+            (title, note, now, None if done is None else int(done), now, item_id)).rowcount > 0
+
+
+def delete_work_item(item_id: int) -> bool:
+    with closing(connect()) as conn, conn:
+        return conn.execute("DELETE FROM work_items WHERE id=?", (item_id,)).rowcount > 0
+
+
+def add_to_work_item(item_id: int, session: Dict[str, Any]) -> bool:
+    """False when there is no such group."""
+    now = _now()
+    with closing(connect()) as conn, conn:
+        if not conn.execute("UPDATE work_items SET updated_at=? WHERE id=?", (now, item_id)).rowcount:
+            return False
+        conn.execute("INSERT OR IGNORE INTO work_item_sessions (item_id, session_id, agent, project, session_title, added_at) "
+                     "VALUES (?,?,?,?,?,?)", (item_id, session["session_id"], session["agent"], session.get("project"),
+                                              session.get("session_title"), now))
+    return True
+
+
+def remove_from_work_item(item_id: int, session_id: str) -> bool:
+    with closing(connect()) as conn, conn:
+        conn.execute("UPDATE work_items SET updated_at=? WHERE id=?", (_now(), item_id))
+        return conn.execute("DELETE FROM work_item_sessions WHERE item_id=? AND session_id=?", (item_id, session_id)).rowcount > 0
+
+
+def with_subagent_sessions(ids: Iterable[str], sessions: Iterable[Dict[str, Any]]) -> Dict[str, str]:
+    """Session id -> the member it came from. Codex subagents are sessions of
+    their own, and their usage is not in the parent's numbers."""
+    children: Dict[str, List[str]] = {}
+    for s in sessions:
+        if s.get("parent_session_id"):
+            children.setdefault(s["parent_session_id"], []).append(s["id"])
+    root = {i: i for i in ids}
+    queue = list(root)
+    while queue:
+        parent = queue.pop()
+        for child in children.get(parent, []):
+            if child not in root:
+                root[child] = root[parent]
+                queue.append(child)
+    return root
+
+
+def usage(sessions: Iterable[Optional[Dict[str, Any]]]) -> Dict[str, Any]:
+    """Recorded usage added up. A session that is None or has no saved counts
+    is counted in ``usage_missing_count``, never as zero."""
+    out: Dict[str, Any] = {"total": 0, "cost": 0.0, "session_count": 0, "usage_missing_count": 0, "cost_missing_count": 0}
+    for s in sessions:
+        out["session_count"] += 1
+        if s is None or s.get("usage_missing"):
+            out["usage_missing_count"] += 1
+            out["cost_missing_count"] += 1
+            if s is None:
+                continue
+        tokens = s.get("tokens") or {}
+        total = (tokens.get("total") or 0) + (tokens.get("delegated_total") or 0)
+        out["total"] += total
+        out["cost"] += (s.get("cost") or 0) + (s.get("delegated_cost") or 0)
+        if not s.get("usage_missing") and s.get("cost") is None and total:
+            out["cost_missing_count"] += 1
+    return out
 
 
 def find_refs(refs: Iterable[str], texts: Iterable[Iterable[str]]) -> Dict[str, bool]:

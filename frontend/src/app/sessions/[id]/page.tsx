@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowLeft, Brain, Code, MessageSquare, Terminal, User, Users, FileText, Activity, Zap, Info, Sparkles, GitBranch, LayoutPanelLeft, ListMusic, ChevronRight, ChevronLeft, Play, Pause, Wrench, Cpu, AlertTriangle, Hash, Clock, FileCode, Settings2, ChevronDown, ChevronUp, Copy, Check, Maximize2, X, Repeat, Globe, ExternalLink, Target, DollarSign, Filter, ListChevronsDownUp, ListChevronsUpDown, PanelRight, Bookmark as BookmarkIcon } from "lucide-react";
+import { ArrowLeft, Brain, Code, MessageSquare, Terminal, User, Users, FileText, Activity, Zap, Info, Sparkles, GitBranch, LayoutPanelLeft, ListMusic, ChevronRight, ChevronLeft, Play, Pause, Wrench, Cpu, AlertTriangle, Hash, Clock, FileCode, Settings2, ChevronDown, ChevronUp, Copy, Check, Maximize2, X, Repeat, Globe, ExternalLink, Target, DollarSign, Filter, ListChevronsDownUp, ListChevronsUpDown, PanelRight, Bookmark as BookmarkIcon, ListTodo } from "lucide-react";
 import Link from "next/link";
 import { AgentBadge, Badge, Button, Skeleton } from "@/components/ui";
 import AgentSigil from "@/components/icons/AgentSigil";
@@ -26,6 +26,7 @@ import { traceAdapter, type TraceSpan } from "@/lib/traceTree";
 import TraceView from "@/components/trace/TraceView";
 import SessionFolder, { type SessionFolderInfo } from "@/components/trace/SessionFolder";
 import BookmarkDialog from "@/components/saved/BookmarkDialog";
+import WorkItemPicker from "@/components/work/WorkItemPicker";
 import type { Bookmark, BookmarkTarget } from "@/lib/bookmarks";
 import { formatContent } from "@/lib/traceTree/content";
 import SessionChecks from "@/components/trace/SessionChecks";
@@ -939,6 +940,7 @@ export default function SessionDetailPage() {
   };
   const { data: bookmarks, refetch: refetchBookmarks } = useResource<Bookmark[]>(`/bookmarks?session_id=${encodeURIComponent(id)}`);
   const savedRefs = useMemo(() => new Set((bookmarks ?? []).filter((b) => b.session_id === id).map((b) => b.ref)), [bookmarks, id]);
+  const [pickingWork, setPickingWork] = useState(false);
   const [bookmarkTarget, setBookmarkTarget] = useState<BookmarkTarget | null>(null);
   const bookmarkSpan = useCallback((span: TraceSpan, ref: string) => {
     const text = formatContent(span.kind === "turn" ? span.content?.input : span.kind === "llm" ? span.content?.output : undefined, 600).text;
@@ -1153,7 +1155,12 @@ export default function SessionDetailPage() {
                   title={savedRefs.has("") ? "Edit saved session" : "Save this session with a note"}
                 >
                   <BookmarkIcon size={14} fill={savedRefs.has("") ? "currentColor" : "none"} />
-                  {savedRefs.has("") ? "Saved" : "Save"}
+                  <span className="sr-only 2xl:not-sr-only">{savedRefs.has("") ? "Saved" : "Save"}</span>
+                </Button>
+              )}
+              {agent && (
+                <Button onClick={() => setPickingWork(true)} title="Add this session to a work item">
+                  <ListTodo size={14} /> <span className="sr-only 2xl:not-sr-only">Work item</span>
                 </Button>
               )}
               {adapter && (
@@ -1683,6 +1690,7 @@ export default function SessionDetailPage() {
 
       {/* Subagent drill-in: slide-over trace viewer. Closing returns to the
           main session exactly where the user left it. */}
+      {pickingWork && agent && <WorkItemPicker session={{ id, agent }} onClose={() => setPickingWork(false)} />}
       {bookmarkTarget && (
         <BookmarkDialog
           target={bookmarkTarget}
