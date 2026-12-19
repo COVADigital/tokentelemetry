@@ -13,6 +13,7 @@ import { AgentLogo } from "@/components/icons/AgentLogo";
 import { cn } from "@/lib/cn";
 import { clearPageState } from "@/lib/pageState";
 import { ThemeToggle } from "./ThemeToggle";
+import { PrivacyToggle } from "./Privacy";
 import NotificationBell from "./notifications/NotificationBell";
 import CollectionStatus from "./health/CollectionStatus";
 import QuotaIndicator from "./QuotaIndicator";
@@ -124,7 +125,10 @@ export default function Navigation({ isCollapsed: preferredCollapsed, setIsColla
           isCollapsed={isCollapsed}
         />
 
-        <ThemeToggle collapsed={isCollapsed} />
+        <div className="space-y-0.5">
+          <PrivacyToggle collapsed={isCollapsed} />
+          <ThemeToggle collapsed={isCollapsed} />
+        </div>
 
         <button
           onClick={() => setIsCollapsed(!isCollapsed)}

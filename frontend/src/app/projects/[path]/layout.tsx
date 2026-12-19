@@ -16,6 +16,7 @@ import { Card, AgentBadge } from "@/components/ui";
 import { type BudgetStatus, budgetTone } from "@/lib/budgets";
 import { ProjectProvider, type ProjectData, type SessionRow } from "./_lib/project-context";
 import { projectBasename } from "@/lib/paths";
+import { useProjectPath } from "@/components/Privacy";
 
 const TABS = [
   { key: "activity",  label: "Activity",  icon: Activity,      href: "activity"  },
@@ -28,7 +29,7 @@ const TABS = [
 export default function ProjectShellLayout({ children }: { children: React.ReactNode }) {
   const params = useParams();
   const rawPath = (params?.path as string) || "";
-  const decodedPath = decodeURIComponent(rawPath);
+  const decodedPath = useProjectPath(decodeURIComponent(rawPath));
   const pathname = usePathname();
 
   const { data: projectsList = [], loading: projectsLoading } =

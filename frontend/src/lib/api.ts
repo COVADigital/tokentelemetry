@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { HIDDEN, HIDDEN_FILE, PrivacyBlockedError, isHarmless, learnProjects, mask, privacyOn, unmaskUrl } from "./privacy";
 
 // Resolve the backend base URL. An explicit NEXT_PUBLIC_API_BASE wins (pin a
 // fixed host if you want one). Otherwise derive it from the address the
@@ -101,6 +102,7 @@ function signalAuthRequired(): void {
 /** Build a URL for a browser-native resource load (artifact <img>/<a>/<video>),
  *  carrying the token as a query param since those requests can't set headers. */
 export function artifactUrl(path: string): string {
+  if (privacyOn()) return HIDDEN_FILE;
   const base = `${API_BASE}${path}`;
   const token = getToken();
   if (!token) return base;
@@ -113,6 +115,24 @@ export function artifactUrl(path: string): string {
  *  .json()/.text() themselves keep working; it throws AuthRequiredError on 401
  *  so existing .catch handlers stop the chain. */
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  if (!privacyOn()) return send(path, init);
+  if (!["GET", "HEAD"].includes(init?.method?.toUpperCase() ?? "GET") && !isHarmless(path)) {
+    window.dispatchEvent(new CustomEvent("tt-privacy-blocked"));
+    throw new PrivacyBlockedError();
+  }
+  await learnProjects(loadProjects);
+  const res = await send(unmaskUrl(path), init);
+  const json = res.json.bind(res);
+  // An error's explanation is the app's own wording, so only names and paths come out of it.
+  res.json = async () => mask(await json(), res.ok ? path : "/version");
+  res.text = async () => HIDDEN;
+  return res;
+}
+
+/** The project list as it is, for telling the names apart from other text. */
+export const loadProjects = () => send("/projects").then((res) => res.json());
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   const token = getToken();
   if (token && !headers.has("Authorization")) {

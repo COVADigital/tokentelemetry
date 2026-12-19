@@ -6,6 +6,7 @@ import LayoutWrapper from "../components/LayoutWrapper";
 import { ThemeProvider, NO_FLASH_SCRIPT } from "../components/ThemeProvider";
 import { TextSizeProvider } from "../components/TextSizeProvider";
 import { TEXT_SIZE_INIT_SCRIPT } from "../lib/textSize";
+import { PRIVACY_INIT_SCRIPT } from "../lib/privacyInit";
 import { KeyboardShortcutsProvider } from "../components/settings/KeyboardShortcutsProvider";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -28,6 +29,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <Script id="tt-theme-init" strategy="beforeInteractive">
           {NO_FLASH_SCRIPT}
         </Script>
+        {/* Keeps the page blank until it knows what to hide. Inline, because the
+            address can hold a project path and next/script runs after first paint. */}
+        <script dangerouslySetInnerHTML={{ __html: PRIVACY_INIT_SCRIPT }} />
         <Script id="tt-text-size-init" strategy="beforeInteractive">{TEXT_SIZE_INIT_SCRIPT}</Script>
       </head>
       <ThemeProvider>

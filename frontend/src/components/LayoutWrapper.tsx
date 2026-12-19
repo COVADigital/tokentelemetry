@@ -10,6 +10,7 @@ import TokenGate from "./TokenGate";
 import TelemetryNotice from "./TelemetryNotice";
 import ResearchChannelsCard from "./ResearchChannelsCard";
 import LocaleOverlay from "./LocaleOverlay";
+import { PrivacyBanner, usePrivacyReveal } from "./Privacy";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 
@@ -26,6 +27,7 @@ const BARE_ROUTES = ["/menubar"];
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  usePrivacyReveal();
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   useEffect(() => {
@@ -68,6 +70,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
           {/* Column with a full-height floor, so a page can fill exactly what the
               banner leaves (flex-1 basis-0) instead of h-screen plus the banner. */}
           <div className="relative z-10 flex min-h-full flex-col">
+            <PrivacyBanner />
             <WhatsNewBanner />
             <NotificationToaster />
             {children}
