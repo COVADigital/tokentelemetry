@@ -22,7 +22,7 @@ _START = (r"(?:^|[;&|(\n{]|\bthen\b|\bdo\b)\s*(?:\w+=\S+\s+|[&.]\s+)*"
           r"(?:(?:npx|bunx|pnpm\s+exec|uv\s+run|poetry\s+run|pipenv\s+run|dotnet\s+tool\s+run)\s+(?:-\S+\s+)*)?"
           r"(?:\S*python(?:\d[\d.]*)?(?:\.exe)?[\"']?\s+(?:-\w\s+)*-m\s+)?(?:[\"']?[^\s;&|\"']*[\\/])?")
 _RUN = r"(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:(?:--\S+|-\w)\s+(?:(?!run\b|test\b)\S+\s+)?)*(?:run\s+|run-script\s+)?"
-_CHECKS = [(kind, re.compile(_START + f"(?:{body})", re.I)) for kind, body in (
+_CHECKS = [(kind, re.compile(_START + f"(?:{body})(?!\\s+--(?:version|help)\\b)", re.I)) for kind, body in (
     ("test", r"(?:pytest|vitest|jest|rspec|phpunit|ctest|unittest)(?:\.exe)?\b|playwright\s+test\b|node\s+(?:--\S+\s+)*--test\b|"
              r"(?:go|cargo|dotnet|deno|mvn|make)\s+test\b|(?:\./)?gradlew?\s+test\b|" + _RUN + r"(?:test|t|e2e)\b"),
     ("types", r"(?:tsc|mypy|pyright)\b|" + _RUN + r"type-?check\b"),
@@ -40,6 +40,9 @@ _LOCATION = re.compile(r"(?<![\w/\\.:])((?:[A-Za-z]:)?[\w.@~\-\[\]()/\\]*[\w\])]
 
 # A script fed to a command is its input, not more commands.
 _HEREDOC = re.compile(r"<<-?\s*([\"']?)(\w+)\1([^\n]*)\n.*?(?:\n\s*\2(?=\s|$)|$)|@(['\"])\r?\n.*?\n\4@", re.S)
+
+# Text in quotes is something a command is given, unless a shell is told to run it or it holds `$(...)`.
+_QUOTED = re.compile(r"(\s-\w*c(?:ommand)?\s+)?('[^']*'|\"(?:\\[\"\\$`]|[^\"])*\")", re.I)
 
 _COMMAND_MAX = 2000
 _TAIL = 20_000
@@ -119,6 +122,7 @@ def calls(events: List[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:
 
 
 def _found(command: str) -> List[tuple]:
+    command = _QUOTED.sub(lambda m: m[0] if m[1] or "$(" in m[0] else re.sub(r"[;&|({\n]", ",", m[0]), command)
     return sorted((m.start(), kind, m.end()) for kind, rx in _CHECKS if (m := rx.search(command)))
 
 

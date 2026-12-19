@@ -28,6 +28,11 @@ def last_exchange(events: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
             continue
         payload = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
         role, content = summaries._content_of(ev)
+        # What the user types while Claude works is logged as an attachment, like notices from programs.
+        typed = ev.get("attachment") if isinstance(ev.get("attachment"), dict) else {}
+        typed = typed if typed.get("type") == "queued_command" and typed.get("humanTurn") is True else {}
+        if typed:
+            role, content = "user", typed.get("prompt")
         if payload.get("type") == "message":  # Codex keeps the role inside
             role = payload.get("role")
         if role not in ("user", "assistant"):
@@ -35,7 +40,7 @@ def last_exchange(events: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         text = summaries._text_blocks(content).strip() or _codex_text(content)
         ref = ev.get("uuid") if role == "user" else (ev.get("message") or {}).get("id")
         ref, at = ref or payload.get("id"), ev.get("timestamp") or ev.get("normalized_timestamp")
-        if role == "user" and _is_request(ev, text):
+        if role == "user" and (text if typed else _is_request(ev, text)):
             out = {"request": text, "request_at": at, "request_ref": ref, "reply": None, "reply_at": None, "reply_ref": None}
         elif role == "assistant" and text:
             out.update(reply=text, reply_at=at, reply_ref=ref)

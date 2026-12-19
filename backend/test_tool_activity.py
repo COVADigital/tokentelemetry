@@ -27,6 +27,13 @@ def claude(command, output=None, error=False, meta=None, **args):
     ("grep -rn pytest docs", []),
     ("git commit -m 'npm test passes'", []),
     ("npx prettier --write src", []),
+    ("grep -nE 'lint|pytest|npm (run|test)|tsc' README.md", []),
+    ('rg "build|pytest" && npm test', ["test"]),
+    ("bash -lc 'cd app && pytest -q'", ["test"]),
+    ('powershell -Command "cd app; npm run lint"', ["lint"]),
+    ('"C:\\Tools\\Python\\python.exe" -m pytest', ["test"]),
+    ('echo "result: $(npm test)"', ["test"]),
+    ("python -m pytest --version; ls", []),
     ("cat > run.sh <<'EOF'\nnpm test\nEOF\nls", []),
 ])
 def test_what_counts_as_a_check(command, kinds):

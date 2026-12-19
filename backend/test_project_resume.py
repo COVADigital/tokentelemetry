@@ -53,6 +53,18 @@ def resume():
     return asyncio.run(main.project_resume(P))
 
 
+def test_a_message_typed_while_claude_works_is_the_last_request():
+    def queued(prompt, **kw):
+        return {"type": "attachment", "uuid": "q", "timestamp": "t", "attachment": {"type": "queued_command", "prompt": prompt, **kw}}
+    first, reply = claude("user", "First", uuid="u1"), claude("assistant", "On it.", id="m1")
+    notice = queued("<task-notification>done</task-notification>", commandMode="task-notification")
+    agent = queued("<agent-message>hi</agent-message>", commandMode="prompt", origin={"kind": "peer"})
+    assert pr.last_exchange([first, reply, notice, agent])["request"] == "First"
+    for prompt in ("Second", [{"type": "text", "text": "Second"}]):
+        got = pr.last_exchange([first, reply, queued(prompt, commandMode="prompt", humanTurn=True), notice])
+        assert (got["request"], got["request_ref"], got["reply"]) == ("Second", "q", None)
+
+
 def test_codex_requests_and_scripted_runs_are_told_apart():
     events = [{"type": "session_meta", "payload": {"source": "cli"}},
               {"type": "response_item", "payload": {"type": "message", "role": "user", "id": "a", "content": [{"type": "input_text", "text": "Do it"}]}},
