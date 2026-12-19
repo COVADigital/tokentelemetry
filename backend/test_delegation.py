@@ -986,6 +986,28 @@ def test_endpoint_codex(scan_env, monkeypatch):
     assert r["subagent_info"]["nickname"] == "Dewey"
 
 
+def test_codex_review_subagent_is_a_bare_name(scan_env, monkeypatch):
+    """Codex's built-in review records {"subagent": "review"}, not an object.
+    That must not drop the rollout's usage or break either delegation view."""
+    codex_dir = scan_env / ".codex"
+    monkeypatch.setattr(main, "CODEX_DIR", codex_dir)
+    _make_codex_tree(codex_dir)
+    review = "019eb056-9999-7fe0-99ce-000000000003"
+    child_file = next(codex_dir.rglob(f"*{CODEX_CHILD}.jsonl"))
+    meta, usage = child_file.read_text().splitlines()
+    meta = json.loads(meta)
+    del meta["payload"]["forked_from_id"]
+    meta["payload"].update(id=review, source={"subagent": "review"})
+    (child_file.parent / f"rollout-2026-06-10T12-31-50-{review}.jsonl").write_text(
+        json.dumps(meta) + "\n" + usage + "\n")
+
+    by_id = {s["id"]: s for s in main._scan_sessions_sync() if s["agent"] == "codex"}
+    assert by_id[review]["tokens"]["total"] == 70
+    assert "error" not in _run(main.session_delegation(review, "codex"))
+    r = _run(main.session_delegation(CODEX_PARENT, "codex"))
+    assert r["child_session_ids"] == [CODEX_CHILD]
+
+
 def test_antigravity_subagent_children(scan_env, monkeypatch):
     brain = scan_env / "brain"
     parent = "6fd942ec-d61d-4d38-a5d4-a3054d58835f"

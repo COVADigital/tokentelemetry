@@ -7060,6 +7060,14 @@ _DELEGATION_CAPABLE_AGENTS = {"claude", "cursor", "opencode", "hermes",
                               "qoder-cn"}
 
 
+def _codex_thread_spawn(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """source.subagent.thread_spawn from a Codex session_meta payload, if any.
+    Built-in subagents record a bare name instead ({"subagent": "review"})."""
+    src = payload.get("source")
+    sub = src.get("subagent") if isinstance(src, dict) else None
+    return sub.get("thread_spawn") if isinstance(sub, dict) else None
+
+
 # content is JSON-escaped inside the INVOKE_SUBAGENT step record, so the quote
 # before the uuid may appear as \" in the raw line.
 _AG_CONVERSATION_ID_RE = re.compile(
@@ -8742,8 +8750,7 @@ def _scan_sessions_sync():
                                 # the parent thread id, depth, role and nickname.
                                 # forked_from_id alone is NOT enough — user-initiated
                                 # `codex fork` sets it too with thread_source "user".
-                                _src = data["payload"].get("source")
-                                _spawn = (_src.get("subagent") or {}).get("thread_spawn") if isinstance(_src, dict) else None
+                                _spawn = _codex_thread_spawn(data["payload"])
                                 if data["payload"].get("thread_source") == "subagent" or _spawn:
                                     _spawn = _spawn or {}
                                     _pid = _spawn.get("parent_thread_id") or data["payload"].get("forked_from_id")
@@ -11822,8 +11829,7 @@ async def session_delegation(session_id: str, agent: str):
             except Exception:
                 return None, None
             p = first.get("payload") or {}
-            src = p.get("source")
-            spawn = (src.get("subagent") or {}).get("thread_spawn") if isinstance(src, dict) else None
+            spawn = _codex_thread_spawn(p)
             if spawn is None and p.get("thread_source") == "subagent":
                 spawn = {}
             return p, spawn
