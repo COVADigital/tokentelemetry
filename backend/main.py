@@ -11890,7 +11890,7 @@ def _project_resume(project: str, sessions: List[Dict[str, Any]]) -> Dict[str, A
         recent.append({
             "id": s["id"], "agent": s["agent"], "title": s.get("display") or s.get("text"),
             "timestamp": s.get("timestamp"), "has_plan": bool(s.get("has_plan")), "commands": commands,
-            "request": said["request"], "request_ref": said["request_ref"],
+            "request": said["request"], "request_ref": said["request_ref"], "request_link": said["request_link"],
             "request_at": said["request_at"] if isinstance(said["request_at"], str) else None,
             "reply": said["reply"], "reply_ref": said["reply_ref"],
             "summary": narrative.get("intent_outcome") or None,
@@ -11900,7 +11900,7 @@ def _project_resume(project: str, sessions: List[Dict[str, Any]]) -> Dict[str, A
         last = recent[0]
         found.append({"key": f"request:{last['id']}:{last['request_ref'] or ''}", "kind": "task", "source": "request",
                       "text": _project_resume_mod.first_lines(last["request"]), "session_id": last["id"],
-                      "agent": last["agent"], "ref": last["request_ref"], "at": last["request_at"]})
+                      "agent": last["agent"], "ref": last["request_link"], "at": last["request_at"]})
     found += _project_resume_mod.failing_checks(recent)
     found += [{"key": f"saved:{b['id']}", "kind": "next" if b["tag"] == "follow-up" else "issue", "source": "saved",
                "text": b["label"], "session_id": b["session_id"], "agent": b["agent"], "ref": b["ref"], "at": b["recorded_at"]}
