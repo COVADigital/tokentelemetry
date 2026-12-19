@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { format } from "date-fns";
@@ -29,16 +29,22 @@ export default function WhereYouLeftOff({ project }: { project: string }) {
   const [failed, setFailed] = useState(false);
   const [draftError, setDraftError] = useState<SummaryErrorInfo | null>(null);
 
+  const top = useRef<HTMLDivElement>(null);
+
   const change = async (work: () => Promise<unknown>) => {
     setFailed(false);
     try {
       await work();
       setEditing(null);
       await refetch();
+      return true;
     } catch {
       setFailed(true);
+      return false;
     }
   };
+  // The button that was pressed goes away with its item, so the keyboard goes on from the top of the card.
+  const settle = async (work: () => Promise<unknown>) => { if (await change(work)) top.current?.focus(); };
 
   if (!data) {
     return error ? (
@@ -56,7 +62,7 @@ export default function WhereYouLeftOff({ project }: { project: string }) {
   return (
     <Card padding="none" className="mb-4">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--tt-border)] px-5 py-4">
-        <CardTitle><History size={14} className="text-[var(--tt-brand)]" /> Where you left off</CardTitle>
+        <div ref={top} tabIndex={-1} className="rounded-[var(--tt-radius)]"><CardTitle><History size={14} className="text-[var(--tt-brand)]" /> Where you left off</CardTitle></div>
         <div className="flex items-center gap-2">
           <Button size="sm" onClick={() => setEditing({ kind: "next" })}><Plus size={13} /> Add</Button>
           {data.drafts_with && data.sessions.length > 0 && (
@@ -106,7 +112,7 @@ export default function WhereYouLeftOff({ project }: { project: string }) {
                         </div>
                         <div className="flex shrink-0 gap-1">
                           <Button size="sm" variant="ghost" title="Edit" aria-label={`Edit: ${i.text}`} onClick={() => setEditing({ item: i, kind: i.kind })}><Pencil size={13} /></Button>
-                          <Button size="sm" variant="ghost" title="Mark resolved" aria-label={`Mark resolved: ${i.text}`} onClick={() => change(() => saveItem(project, { ...i, resolved: true }))}><Check size={14} /></Button>
+                          <Button size="sm" variant="ghost" title="Mark resolved" aria-label={`Mark resolved: ${i.text}`} onClick={() => settle(() => saveItem(project, { ...i, resolved: true }))}><Check size={14} /></Button>
                         </div>
                       </li>
                     );
@@ -131,7 +137,7 @@ export default function WhereYouLeftOff({ project }: { project: string }) {
               {resolved.map((i) => (
                 <li key={i.key ?? i.id} className="flex items-center gap-3">
                   <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--tt-fg-dim)]" title={i.text}>{i.text}</span>
-                  <Button size="sm" variant="ghost" aria-label={`Reopen: ${i.text}`} onClick={() => change(() => saveItem(project, { ...i, resolved: false }))}>Reopen</Button>
+                  <Button size="sm" variant="ghost" aria-label={`Reopen: ${i.text}`} onClick={() => settle(() => saveItem(project, { ...i, resolved: false }))}>Reopen</Button>
                 </li>
               ))}
             </ul>
@@ -166,7 +172,7 @@ export default function WhereYouLeftOff({ project }: { project: string }) {
           failed={failed}
           onClose={() => { setEditing(null); setFailed(false); }}
           onSave={(text, kind) => change(() => saveItem(project, editing.item ? { ...editing.item, text, edited: true } : { text, kind, source: "you" }))}
-          onRemove={editing.item?.id && !editing.item.key ? () => change(() => removeItem(project, editing.item!.id!)) : undefined}
+          onRemove={editing.item?.id && !editing.item.key ? () => settle(() => removeItem(project, editing.item!.id!)) : undefined}
         />
       )}
     </Card>
