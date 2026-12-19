@@ -14,6 +14,7 @@ import { cn } from "@/lib/cn";
 import { clearPageState } from "@/lib/pageState";
 import { ThemeToggle } from "./ThemeToggle";
 import NotificationBell from "./notifications/NotificationBell";
+import CollectionStatus from "./health/CollectionStatus";
 import QuotaIndicator from "./QuotaIndicator";
 import HermesIcon from "./icons/HermesIcon";
 
@@ -113,6 +114,7 @@ export default function Navigation({ isCollapsed: preferredCollapsed, setIsColla
       <div className="shrink-0 space-y-3 pt-3">
         <QuotaIndicator collapsed={isCollapsed} />
         <NotificationBell collapsed={isCollapsed} />
+        <CollectionStatus collapsed={isCollapsed} />
 
         <NavLink
           link={{ name: "Settings", href: "/settings", icon: Settings2 }}

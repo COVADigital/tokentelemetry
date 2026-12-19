@@ -1019,7 +1019,7 @@ export default function SessionDetailPage() {
                 <div className="hidden lg:flex items-center gap-3 bg-[var(--tt-sunken)] px-3 h-9 rounded-[var(--tt-radius)] border border-[var(--tt-border)]">
                   {sessionInfo.usage_missing ? (
                     <div title={USAGE_MISSING_REASON[sessionInfo.usage_missing]}>
-                      <TokenStat label="Tokens" value="not recorded" />
+                      <TokenStat label="Tokens" value={sessionInfo.usage_missing === "unreadable" ? "unreadable" : "not recorded"} />
                     </div>
                   ) : (agent === "qoder" || agent === "qoder-cn") ? (
                     sessionInfo.tokens && sessionInfo.tokens.total > 0 ? (

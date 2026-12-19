@@ -28,6 +28,7 @@ from tt_paths import canonical_project, data_dir
 from quotas import (
     QuotaService, default_quota_providers,
 )
+import collection_health
 import scan_cache
 import antigravity_usage
 import harness_panels
@@ -70,8 +71,8 @@ def _load_copilot_cli_events(events_file: Path) -> List[dict]:
                     rows.append(json.loads(line))
                 except Exception:
                     continue
-    except OSError:
-        pass
+    except OSError as _err:
+        collection_health.note("copilot", events_file, _err)
     return rows
 
 def _parse_copilot_iso(ts) -> Optional[datetime]:
@@ -1015,8 +1016,8 @@ def _muse_log_summary(path: Path) -> Dict[str, Any]:
                     for call in event.get("tool_calls") or []:
                         if isinstance(call, dict) and isinstance(call.get("name"), str):
                             result["tools"].append(call["name"])
-    except OSError:
-        pass
+    except OSError as _err:
+        collection_health.note("muse", path, _err)
     result["tools"] = list(dict.fromkeys(result["tools"]))
     return result
 
@@ -1153,7 +1154,8 @@ def _scan_prime_sessions() -> List[Dict[str, Any]]:
                         continue
                     if isinstance(row, dict):
                         rows.append(row)
-        except OSError:
+        except OSError as _err:
+            collection_health.note("prime", path, _err)
             continue
         header = next((r for r in rows if r.get("type") == "session"), None)
         if not isinstance(header, dict) or not isinstance(header.get("id"), str):
@@ -3947,7 +3949,8 @@ def _scan_grok_sessions() -> List[Dict[str, Any]]:
             try:
                 with open(summary_path, "r", encoding="utf-8") as f:
                     summary = json.load(f)
-            except Exception:
+            except Exception as _err:
+                collection_health.note("grok", summary_path, _err)
                 continue
 
             info = summary.get("info", {}) or {}
@@ -3971,7 +3974,8 @@ def _scan_grok_sessions() -> List[Dict[str, Any]]:
                 try:
                     with open(signals_path, "r", encoding="utf-8") as f:
                         signals = json.load(f) or {}
-                except Exception:
+                except Exception as _err:
+                    collection_health.note("grok", signals_path, _err)
                     signals = {}
 
             # Resolve the model BEFORE pricing. signals.modelsUsed is the
@@ -4019,8 +4023,8 @@ def _scan_grok_sessions() -> List[Dict[str, Any]]:
                                             max_total = int(val)
                                     except Exception:
                                         continue
-                        except Exception:
-                            pass
+                        except Exception as _err:
+                            collection_health.note("grok", updates_path, _err)
                     total = max_total
 
                 # No billed split on disk: attribute the window footprint to
@@ -4356,7 +4360,8 @@ def _scan_smallcode_sessions(roots: Iterable[str]) -> List[Dict[str, Any]]:
             try:
                 with open(trace_path, "r", encoding="utf-8") as f:
                     trace = json.load(f)
-            except Exception:
+            except Exception as _err:
+                collection_health.note("smallcode", trace_path, _err)
                 continue
             if not isinstance(trace, dict):
                 continue
@@ -4520,6 +4525,7 @@ def _scan_cline_sessions() -> List[Dict[str, Any]]:
             finally:
                 conn.close()
         except Exception as _exc:
+            collection_health.note("cline", db_path, _exc)
             import logging
             logging.getLogger("tokentelemetry.cline").warning(
                 "Cline SQLite scan failed (%s): %s", db_path.name, _exc, exc_info=True
@@ -4604,8 +4610,8 @@ def _scan_cline_sessions() -> List[Dict[str, Any]]:
                             tokens["input"] += int(metrics.get("inputTokens") or 0)
                             tokens["output"] += int(metrics.get("outputTokens") or 0)
                             tokens["cached"] += int(metrics.get("cacheReadTokens") or 0)
-                    except Exception:
-                        pass
+                    except Exception as _err:
+                        collection_health.note("cline", mp, _err)
 
             tokens["total"] = tokens["input"] + tokens["output"]
 
@@ -4670,7 +4676,8 @@ def _scan_cline_sessions() -> List[Dict[str, Any]]:
         try:
             with open(history_path, "r", encoding="utf-8", errors="replace") as f:
                 history = json.load(f)
-        except Exception:
+        except Exception as _err:
+            collection_health.note("cline", history_path, _err)
             history = []
 
         if isinstance(history, list):
@@ -4879,7 +4886,8 @@ def _scan_pi_sessions() -> List[Dict[str, Any]]:
                             msg_count += 1
                         elif role in ("user", "toolResult"):
                             msg_count += 1
-            except Exception:
+            except Exception as _err:
+                collection_health.note("pi", sess_file, _err)
                 continue
 
             if sid is None:
@@ -5073,7 +5081,8 @@ def _scan_omp_sessions() -> List[Dict[str, Any]]:
                             _cs = m.get("contextSnapshot")
                             if isinstance(_cs, dict):
                                 last_context = _cs
-            except Exception:
+            except Exception as _err:
+                collection_health.note("omp", sess_file, _err)
                 continue
 
             if sid is None:
@@ -5245,7 +5254,8 @@ def _dsh_read_events(path: Path) -> Optional[List[Dict[str, Any]]]:
             dctx = zstandard.ZstdDecompressor()
             with dctx.stream_reader(fh) as reader:
                 text = reader.read().decode("utf-8", errors="replace")
-    except Exception:
+    except Exception as _err:
+        collection_health.note("dsh", path, _err)
         return None
     rows: List[Dict[str, Any]] = []
     for line in text.splitlines():
@@ -5828,7 +5838,8 @@ def _scan_kimi_sessions() -> List[Dict[str, Any]]:
             }
             _attach_tool_usage(sess, tool_counts)
             out.append(sess)
-        except Exception:
+        except Exception as _err:
+            collection_health.note("kimi", wire, _err)
             continue
 
     return out
@@ -6160,7 +6171,8 @@ def _qoder_parse_session(path: Path) -> Optional[Dict[str, Any]]:
                             name = block.get("name")
                             if isinstance(name, str) and name:
                                 tool_counts[name] = tool_counts.get(name, 0) + 1
-    except OSError:
+    except OSError as _err:
+        collection_health.note("qoder", path, _err)
         return None
 
     if last_ts is None:
@@ -6623,6 +6635,7 @@ def _scan_zcode_sessions() -> List[Dict[str, Any]]:
             finally:
                 conn.close()
         except Exception as e:
+            collection_health.note("zcode", _zc_db, e)
             # Don't let a schema/lock hiccup silently erase the whole agent —
             # log it at debug so "no ZCode sessions" is diagnosable instead of
             # invisible (same failure mode as OpenCode's discussion #170).
@@ -8135,7 +8148,7 @@ def _scan_sessions_sync():
             if p_dir.is_dir():
                 for f in p_dir.glob("*.jsonl"):
                     claude_file_map[f.stem] = f
-    except Exception: pass
+    except Exception as _err: collection_health.note("claude", CLAUDE_DIR / "projects", _err)
 
     # Seed one stub per discovered session file (mtime as timestamp).
     for sid, f in claude_file_map.items():
@@ -8528,7 +8541,10 @@ def _scan_sessions_sync():
                                             and _strip_context_tags(
                                                 u_content if isinstance(u_content, str) else u_text).strip()):
                                         goal_span_arm = None
-                    except Exception: continue
+                    except Exception as _err:
+                        collection_health.note("claude", session_file, _err)
+                        sess["usage_missing"] = "unreadable"  # unknown usage, not zero
+                        continue
                     if last_real_ts:
                         try:
                             sess["timestamp"] = datetime.fromisoformat(last_real_ts.replace("Z", "+00:00"))
@@ -8655,7 +8671,7 @@ def _scan_sessions_sync():
                 sid = _codex_rollout_sid(f)
                 if sid:
                     codex_file_map.setdefault(sid, []).append(f)
-        except Exception: pass
+        except Exception as _err: collection_health.note("codex", CODEX_DIR / "sessions", _err)
 
         try:
             with open(codex_index, "r", encoding="utf-8", errors="replace") as f:
@@ -8667,7 +8683,7 @@ def _scan_sessions_sync():
                         if sid not in codex_sessions or ts > codex_sessions[sid]["timestamp"]:
                             codex_sessions[sid] = {"id": sid, "agent": "codex", "project": "unknown", "timestamp": ts, "text": data.get("thread_name"), "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0}, "mcp_tools": [], "has_plan": False, "plans": [], "model": None, "artifacts": [], "stub": True}
                     except Exception: continue
-        except Exception: pass
+        except Exception as _err: collection_health.note("codex", codex_index, _err)
 
         # The index is no longer maintained by recent Codex versions (observed
         # frozen since codex 0.13x): exec runs and subagent threads never get
@@ -8927,6 +8943,7 @@ def _scan_sessions_sync():
                                                 sess["plans"].append({"session_id": sid, "agent": "codex", "timestamp": sess["timestamp"], "content": content})
                                         except Exception: pass
                 except Exception as _exc:
+                    collection_health.note("codex", rollout_file, _exc)
                     import logging
                     logging.getLogger("tokentelemetry.codex").warning(
                         "Codex rollout read failed (%s): %s", rollout_file.name, _exc, exc_info=True
@@ -8959,6 +8976,10 @@ def _scan_sessions_sync():
             if not sess["tokens"]["total"] and (model_replied or not rollout_files):
                 sess["usage_missing"] = "not_recorded" if rollout_files else "transcript_gone"
                 sess["cost"] = None
+            if _any_read_error:
+                sess["usage_missing"] = "unreadable"
+                if not sess["tokens"]["total"]:
+                    sess["cost"] = None
 
             if day_acc:
                 tbd = {}
@@ -9165,7 +9186,7 @@ def _scan_sessions_sync():
                             _g_sess = {"id": sid, "agent": effective_agent, "project": project_path, "timestamp": ts, "display": first_msg[:100], "tokens": tokens, "mcp_tools": mcp_tools, "has_plan": has_plan, "plans": plans, "model": model, "artifacts": artifacts, "antigravity_source": _ag_surface.get(sid), "cost": tokens["cost"]}
                             _attach_tool_usage(_g_sess, tool_counts, skill_counts)
                             sessions.append(_g_sess)
-                        except Exception: continue
+                        except Exception as _err: collection_health.note("gemini", cf, _err); continue
                 # Scan logs.json for Antigravity sessions that have no chat JSON file
                 _logs_file = tmp_dir / "logs.json"
                 if _logs_file.exists():
@@ -9207,8 +9228,8 @@ def _scan_sessions_sync():
                             if _lsid in _seen_antigravity: continue
                             _seen_antigravity.add(_lsid)
                             sessions.append({"id": _lsid, "agent": "antigravity", "project": project_path, "timestamp": _lts, "display": _first_msg[:100], "tokens": _tkns, "mcp_tools": [], "has_plan": _has_plan, "plans": _plans, "model": None, "artifacts": [], "antigravity_source": _ag_surface.get(_lsid), "cost": 0.0})
-                    except Exception: pass
-        except Exception: pass
+                    except Exception as _err: collection_health.note("antigravity", _logs_file, _err)
+        except Exception as _err: collection_health.note("gemini", gemini_projects_file, _err)
 
     # 3b. Antigravity brain/ folder — richer per-session artifacts (task/plan/walkthrough)
     _seen_brain_sids: set = set()
@@ -9344,13 +9365,14 @@ def _scan_sessions_sync():
                     "cost": 0.0,
                     **({"published_artifacts": doc_arts} if doc_arts else {}),
                 })
-            except Exception: continue
+            except Exception as _err: collection_health.note("antigravity", sess_dir, _err); continue
 
     # 3c. Recorded usage from each conversation's own SQLite store, and the
     # sessions brain/ has no folder for. See _antigravity_apply_real_usage.
     try:
         _antigravity_apply_real_usage(sessions, _seen_antigravity, _ag_cli_meta, _ag_surface, apply_alias)
     except Exception as exc:
+        collection_health.note("antigravity", GEMINI_DIR, exc)
         _ag_log_warn("antigravity real-usage pass failed: %s", exc)
 
     # 4. Qwen
@@ -9406,7 +9428,7 @@ def _scan_sessions_sync():
                         _q_sess = {"id": sid, "agent": "qwen", "project": project_path, "timestamp": last_ts, "display": first_msg[:100], "tokens": tokens, "mcp_tools": mcp_tools, "has_plan": has_plan, "plans": plans, "model": model, "artifacts": artifacts, "cost": tokens["cost"]}
                         _attach_tool_usage(_q_sess, tool_counts, q_skill_counts)
                         sessions.append(_q_sess)
-                    except Exception: continue
+                    except Exception as _err: collection_health.note("qwen", cf, _err); continue
 
     # 5. Vibe
     if VIBE_DIR.exists():
@@ -9424,7 +9446,7 @@ def _scan_sessions_sync():
                     # Vibe stats expose no cache-write field; nothing to pass.
                     tokens["cost"] = calculate_cost(model, tokens["input"], tokens["output"], tokens["cached"], at=ts)
                     sessions.append({"id": sid, "agent": "vibe", "project": project_path, "timestamp": ts, "display": f"Vibe Session {sid[:8]}", "tokens": tokens, "mcp_tools": list(set(mcp_tools)), "has_plan": False, "plans": [], "model": model, "artifacts": [], "cost": tokens["cost"]})
-            except Exception: continue
+            except Exception as _err: collection_health.note("vibe", cf, _err); continue
 
     # 6. Cursor
     if CURSOR_DIR.exists():
@@ -9525,13 +9547,13 @@ def _scan_sessions_sync():
                                 spawn_count = 0
                                 try:
                                     spawn_count = sum(1 for _ in (trans_dir / "subagents").glob("*.jsonl"))
-                                except Exception: pass
+                                except Exception as _err: collection_health.note("cursor", cf, _err)
                                 delegation = {"supported": True, "tokens_recorded": False,
                                               "spawn_count": max(spawn_count, len(subagents))}
                                 _c_sess = {"id": sid, "agent": "cursor", "project": project_path, "timestamp": mtime, "display": first_msg[:100], "tokens": tokens, "mcp_tools": mcp_tools, "subagents": subagents, "has_plan": has_plan, "plans": plans, "model": model, "artifacts": artifacts, "cost": tokens["cost"], "delegation": delegation}
                                 _attach_tool_usage(_c_sess, tool_counts)
                                 sessions.append(_c_sess)
-                            except Exception: continue
+                            except Exception as _err: collection_health.note("cursor", cf, _err); continue
 
     # 7. Copilot
     if VSCODE_STORAGE.exists():
@@ -9593,8 +9615,8 @@ def _scan_sessions_sync():
                         # Copilot (VS Code) chat records expose no cache-write field; nothing to pass.
                         tokens["cost"] = calculate_cost(model, tokens["input"], tokens["output"], tokens["cached"], at=last_ts)
                         sessions.append({"id": sid, "agent": "copilot", "project": project_path, "timestamp": last_ts, "display": first_msg[:100], "tokens": tokens, "mcp_tools": [], "has_plan": len(plans) > 0, "plans": plans, "model": model, "artifacts": [], "copilot_source": "vscode", "cost": tokens["cost"]})
-                    except Exception: continue
-            except Exception: continue
+                    except Exception as _err: collection_health.note("copilot", cf, _err); continue
+            except Exception as _err: collection_health.note("copilot", ws_folder, _err); continue
 
     # 7b. GitHub Copilot CLI / agent — ~/.copilot/session-state/<id>/events.jsonl.
     # A separate store from the VS Code Copilot chat sessions above; the CLI
@@ -9631,7 +9653,7 @@ def _scan_sessions_sync():
                     "model": parsed["model"], "models_used": parsed["models_used"], "artifacts": [],
                     "copilot_source": "cli", "cost": tokens["cost"],
                 })
-            except Exception: continue
+            except Exception as _err: collection_health.note("copilot", sess_dir, _err); continue
 
     # 8. OpenCode (SQLite: session / message / part). One DB per release
     # channel, so a channel-switcher can have several side by side (#170).
@@ -9805,6 +9827,7 @@ def _scan_sessions_sync():
             finally:
                 conn.close()
         except Exception as e:
+            collection_health.note("opencode", _oc_db, e)
             # Don't let a schema/lock hiccup silently erase the whole agent —
             # log it at debug so "no OpenCode sessions" is diagnosable instead
             # of invisible (discussion #170).
@@ -10039,6 +10062,7 @@ def _scan_sessions_sync():
             finally:
                 conn.close()
         except Exception as _exc:
+            collection_health.note("hermes", db_path, _exc)
             import logging
             logging.getLogger("tokentelemetry.hermes").warning(
                 "Hermes SQLite scan failed (%s, profile=%s): %s",
@@ -10276,6 +10300,17 @@ def _report_harness_scan(data: List[Dict[str, Any]]) -> None:
         pass
 
 
+def _scan_sessions_reporting():
+    """One scan plus the logs it had to skip. Issues are per thread, so this
+    whole function runs on the scan's worker."""
+    collection_health.begin()
+    try:
+        data = _scan_sessions_sync()
+    finally:
+        issues = collection_health.take()
+    return data, issues, _list_available_agents()
+
+
 async def get_sessions_cached(fresh: bool = False) -> List[Dict[str, Any]]:
     """Cached, non-blocking access to the session list.
 
@@ -10300,6 +10335,7 @@ async def get_sessions_cached(fresh: bool = False) -> List[Dict[str, Any]]:
             return cached
 
         _sessions_cache["building"] = True
+        attempted_at = datetime.now(timezone.utc)
         try:
             t0 = _time.monotonic()
             # Capture scan start before the scan runs: upsert_sessions uses it
@@ -10307,9 +10343,12 @@ async def get_sessions_cached(fresh: bool = False) -> List[Dict[str, Any]]:
             # mark_absent uses it to skip rows a newer concurrent scan upserted
             # after this point (U13 / U14).
             scan_started_at = datetime.now(timezone.utc).isoformat()
-            data = await _asyncio.to_thread(_scan_sessions_sync)
+            data, issues, detected = await _asyncio.to_thread(_scan_sessions_reporting)
             _sessions_cache["data"] = data
             _sessions_cache["at"] = _time.monotonic()
+            _sessions_cache["last_error"] = None
+            collection_health.succeeded(data, detected, issues, attempted_at,
+                                        (_time.monotonic() - t0) * 1000)
             _log.info("sessions scan: %d entries in %.0fms", len(data), (_time.monotonic() - t0) * 1000)
             _report_harness_scan(data)
             # Durable rollup: persist a tiny summary of each session so history
@@ -10319,6 +10358,7 @@ async def get_sessions_cached(fresh: bool = False) -> List[Dict[str, Any]]:
             _persist_history_async(data, scan_started_at=scan_started_at)
         except Exception as e:
             _log.exception("sessions scan failed: %s", e)
+            _sessions_cache["last_error"] = collection_health.failed(e, attempted_at)
             # If we have a previous value, keep serving it rather than 500-ing.
             if cached is not None:
                 return cached
@@ -10419,6 +10459,24 @@ async def cache_status():
         "building": _sessions_cache.get("building", False),
         "last_error": _sessions_cache.get("last_error")
     }
+
+
+@app.get("/collection/health")
+async def get_collection_health():
+    """What the latest log check read, found and missed. Never starts a check."""
+    return collection_health.report(building=_sessions_cache.get("building", False))
+
+
+@app.post("/collection/refresh")
+async def refresh_collection():
+    """Check every agent's logs now and report how it went. A failed check is
+    part of the report, not an HTTP error: earlier data is still being shown."""
+    harness_panels.invalidate()
+    try:
+        await get_sessions_cached(fresh=True)
+    except Exception:
+        pass  # recorded by get_sessions_cached
+    return collection_health.report()
 
 
 @app.post("/cache/invalidate")

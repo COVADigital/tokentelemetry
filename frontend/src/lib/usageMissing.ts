@@ -1,11 +1,12 @@
 // Some sessions have no saved token counts: the agent deleted the transcript, or
 // never logged usage. Their usage is unknown, so it must not read as zero.
 
-export type UsageMissing = "transcript_gone" | "not_recorded";
+export type UsageMissing = "transcript_gone" | "not_recorded" | "unreadable";
 
 export const USAGE_MISSING_REASON: Record<UsageMissing, string> = {
   transcript_gone: "The agent's transcript is no longer on disk, so its token counts can't be read.",
   not_recorded: "The agent replied in this session but didn't save any token counts.",
+  unreadable: "The agent's transcript could not be fully read on the last check, so its usage is incomplete.",
 };
 
 /** A total that leaves out sessions with unknown usage: "12M+", or "—" when nothing is known. */
