@@ -176,7 +176,7 @@ function maskString(value: string, key: string, mode: Mode, inInput: boolean): s
     return hiddenRecord(value);
   }
   if (PRIVATE.has(key)) return isPath(value) ? maskPath(value) : hidden(value);
-  if (isPath(value)) return maskPath(value);
+  if (isPath(value) || key === "path") return maskPath(value); // "path" can be relative to the project
   if (ID.test(value)) return value;
   const own = knownNames().number.get(value.toLowerCase());
   if (own && !STRUCTURE.has(key)) return `Project ${own}`;
@@ -199,7 +199,11 @@ function walk(value: Json, key: string, mode: Mode, inInput: boolean): Json {
   // A project is called by its own number, also when another folder has the same name.
   const home = [source.path, source.project, source.key].find((p): p is string => typeof p === "string" && isPath(p));
   const own = home ? projectOf(home) : null;
-  if (own && typeof source.name === "string" && basename(own.root) === source.name) out.name = `Project ${own.n}`;
+  // A worktree is named by its folders below the main one, such as "wt/new-idea".
+  for (const k of ["name", "worktree_name"]) {
+    const name = source[k];
+    if (own && typeof name === "string" && name && slashes(own.root).endsWith(`/${slashes(name)}`)) out[k] = `Project ${own.n}`;
+  }
   return out;
 }
 

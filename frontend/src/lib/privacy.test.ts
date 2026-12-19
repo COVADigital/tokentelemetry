@@ -19,6 +19,14 @@ test("paths become numbered stand-ins that requests turn back", () => {
   assert.match(maskPath("/etc/secret/key.pem"), /^\/Hidden folder\/File \d+\.pem$/);
 });
 
+test("a path relative to its project is hidden too, and turns back", () => {
+  const { path, line } = mask({ path: "src/billing/cart.ts", line: 3 }, "/sessions/abc/commands") as { path: string; line: number };
+  assert.match(path, /^\/Hidden folder\/File \d+\.ts$/);
+  assert.equal(unmask(path), "src/billing/cart.ts");
+  assert.equal(line, 3);
+  assert.match((mask([{ path: "Makefile" }], "/sessions/abc/commands") as { path: string }[])[0].path, /^\/Hidden folder\/File \d+$/);
+});
+
 test("names, people and addresses leave the app's own sentences", () => {
   assert.equal(scrub("No logs in C:\\Users\\dev\\Documents\\my-shop, see My-Shop-helper"), "No logs in /Project 1, see Project 1-helper");
   assert.equal(scrub("dev@example.com ran it as dev on 192.168.1.5, not 127.0.0.1"), "hidden email ran it as user on hidden address, not 127.0.0.1");
@@ -30,6 +38,7 @@ test("a session keeps its numbers and ids and loses its words", () => {
   assert.deepEqual(visible(mask([session], "/sessions")), [{ id: session.id, agent: "codex", project: "/Project 2", display: "Hidden text", branch: "Hidden text",
     tokens: { total: 12 }, cost: null, model: "gpt-6", unexpected: "Hidden text", by_skill: { "Project 1-review": 2 } }]);
   assert.deepEqual(mask({ path: "/home/dev/code/app", name: "app" }, "/projects"), { path: "/Project 2", name: "Project 2" });
+  assert.deepEqual(mask({ path: "/home/dev/code/app", worktree_name: "code/app" }, "/projects"), { path: "/Project 2", worktree_name: "Project 2" });
 });
 
 test("a session's records keep only what the trace is built from", () => {
