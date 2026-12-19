@@ -25,6 +25,13 @@ export interface TraceIndex {
   resumers: Map<string, TraceSpan[]>;
 }
 
+/** The span a URL names. `ref:<id>` uses the agent's own record id and is null when the log no longer has it. */
+export function linkedSpanId(index: TraceIndex, span: string | null): string | null {
+  if (!span?.startsWith("ref:")) return span;
+  const ref = span.slice(4);
+  return index.all.find((s) => s.ref === ref || s.agent?.childId === ref)?.id ?? null;
+}
+
 export function buildIndex(roots: TraceSpan[]): TraceIndex {
   const all: TraceSpan[] = [];
   const byId = new Map<string, TraceSpan>();

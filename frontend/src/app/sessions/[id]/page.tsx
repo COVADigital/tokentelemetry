@@ -16,7 +16,7 @@ import AntigravitySourceBadge from "@/components/AntigravitySourceBadge";
 import { USAGE_MISSING_REASON, type UsageMissing } from "@/lib/usageMissing";
 import SummaryPanel from "@/components/summarizer/SummaryPanel";
 import SessionLinksPanel from "@/components/SessionLinksPanel";
-import { apiFetch, artifactUrl } from "@/lib/api";
+import { apiFetch, artifactUrl, useResource } from "@/lib/api";
 import { formatTokens, formatCost } from "@/lib/format";
 import { timeAgo } from "@/lib/notifications";
 import { resolveSessionBackTarget } from "@/lib/navigation";
@@ -24,6 +24,9 @@ import { CostStatus, COST_STATUS_LABELS, COST_STATUS_HINTS, outcomeLabel } from 
 import { normalizeTraceEvents, type Event } from "@/lib/traceEvents";
 import { traceAdapter, type TraceSpan } from "@/lib/traceTree";
 import TraceView from "@/components/trace/TraceView";
+import SessionChecks from "@/components/trace/SessionChecks";
+import { refSpan, type SessionCommand, type SessionCommands } from "@/lib/commands";
+import { updateWorkspaceLocation } from "@/lib/traceTree/workspace";
 
 // Harnesses emit different event schemas. Keep that compatibility boundary
 // explicit while the normalized Event shape remains intentionally permissive.
@@ -914,6 +917,14 @@ export default function SessionDetailPage() {
     return baseSpans.map(splice);
   }, [adapter, baseSpans, fetchedChildren, id]);
   const showTrace = !!adapter && !stepView;
+  const commandsRes = useResource<SessionCommands>(agent ? `/sessions/${id}/commands?agent=${agent}` : null);
+  // The hook keeps the previous answer while the next one loads.
+  const commands = commandsRes.data?.session_id === id ? commandsRes.data : undefined;
+  const openCheck = (c: SessionCommand) => {
+    const params = updateWorkspaceLocation(new URLSearchParams(window.location.search), { span: refSpan(c.subagent ?? c.ref) });
+    window.history.replaceState(null, "", `${window.location.pathname}?${params}`);
+    document.getElementById("session-workspace")?.scrollIntoView();
+  };
   const sidebarOpen = showTrace ? traceSidebarOpen : stepSidebarOpen;
   const setSidebarOpen = showTrace ? setTraceSidebarOpen : setStepSidebarOpen;
 
@@ -1367,6 +1378,7 @@ export default function SessionDetailPage() {
                   <SummaryPanel key={id} sessionId={id} agent={agent} usageMissing={!!sessionInfo?.usage_missing} />
                 </div>
               )}
+             {commands && showTrace && <SessionChecks data={commands} onOpen={openCheck} />}
              {/* Delegated work — subagent spawns and what they actually cost */}
              {(delegation || context.usage) && agent && (
                <DelegationCard
@@ -1389,6 +1401,7 @@ export default function SessionDetailPage() {
                  notice={adapter?.notice}
                  onLoadChild={loadChildSpans}
                  onJumpToEvent={openStep}
+                 commands={commands?.commands}
                  className="mb-8 h-full min-h-[600px]"
                /></div>
              )}

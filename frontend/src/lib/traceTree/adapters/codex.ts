@@ -234,7 +234,7 @@ function build(events: Event[], delegation: TraceValue | null): TraceSpan[] {
     const out = outIdx !== undefined ? outputText(events[outIdx].payload?.output) : "";
     const failed = outIdx !== undefined && codexOutputFailed(out);
     const base: TraceSpan = {
-      id: nextId(name === "spawn_agent" ? "agent" : "tool"), kind: "tool", title: name,
+      id: nextId(name === "spawn_agent" ? "agent" : "tool"), ref: p.call_id, kind: "tool", title: name,
       start, end: Math.max(start, end), children: [], eventIndex: i,
     };
     if (failed) base.error = true;

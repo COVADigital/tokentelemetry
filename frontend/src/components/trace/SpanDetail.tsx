@@ -1,7 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { ExternalLink, ZoomIn } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Check, Copy, ExternalLink, ZoomIn } from "lucide-react";
+import { Badge } from "@/components/ui";
+import { STATE, commandFacts, type SessionCommand } from "@/lib/commands";
 import type { TraceSpan } from "@/lib/traceTree/types";
 import {
   directAgents,
@@ -27,6 +29,7 @@ interface Props {
   onSelect: (id: string) => void;
   onZoom: (span: TraceSpan) => void;
   onJumpToEvent?: (eventIndex: number) => void;
+  commands?: SessionCommand[];
 }
 
 export default function SpanDetail(p: Props) {
@@ -113,10 +116,12 @@ export default function SpanDetail(p: Props) {
     );
   } else if (span.kind === "tool") {
     const resumed = span.resumes ? index.agentByChild.get(span.resumes) : undefined;
+    const ran = span.ref ? (p.commands ?? []).filter((c) => c.ref === span.ref) : [];
     body = (
       <>
         {span.label && <p className="text-xs leading-relaxed text-[var(--tt-fg-muted)]">{span.label}</p>}
         <Kv rows={[...when, ...(span.error ? ([["Result", <span key="e" className="text-[var(--tt-danger-fg)]">error</span>]] as Array<[string, ReactNode]>) : [])]} />
+        {ran.map((c, i) => <CommandResult key={i} c={c} />)}
         <ContentSection key={`${span.id}-in`} label="Input" value={span.content?.input} accent="input" autoFormat />
         <ContentSection key={`${span.id}-out`} label="Output" value={span.content?.output} accent="output" error={span.error} autoFormat />
         {resumed && (
@@ -233,6 +238,46 @@ export default function SpanDetail(p: Props) {
         </Section>
       )}
     </div>
+  );
+}
+
+function CommandResult({ c }: { c: SessionCommand }) {
+  const state = STATE[c.state];
+  const facts = commandFacts(c);
+  return (
+    <div className="space-y-2 rounded-md border border-[var(--tt-border)] bg-[var(--tt-sunken)] p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={state.tone} size="sm">{state.label}</Badge>
+        {facts && <span className="text-[13px] text-[var(--tt-fg)]">{facts}</span>}
+      </div>
+      {state.note && <p className="text-xs leading-5 text-[var(--tt-fg-muted)]">{state.note}</p>}
+      {c.state === "passed" && c.exit_code === null && (
+        <p className="text-xs leading-5 text-[var(--tt-fg-muted)]">It ended without an error. This agent only records an exit code when a command fails.</p>
+      )}
+      {c.locations.length > 0 && (
+        <div>
+          <div className="text-xs text-[var(--tt-fg-muted)]">Places named in the output. Select one to copy it.</div>
+          <ul className="mt-1.5 flex flex-col items-start gap-1">
+            {c.locations.map((l) => <li key={`${l.path}:${l.line}`} className="max-w-full"><CopyLocation text={`${l.path}:${l.line}`} /></li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CopyLocation({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {})}
+      className="inline-flex max-w-full items-center gap-1.5 rounded text-left font-mono text-xs text-[var(--tt-brand)] hover:underline"
+    >
+      {copied ? <Check size={12} className="shrink-0" /> : <Copy size={12} className="shrink-0" />}
+      <span className="break-all">{text}</span>
+      <span className="sr-only" aria-live="polite">{copied ? "Copied" : ""}</span>
+    </button>
   );
 }
 

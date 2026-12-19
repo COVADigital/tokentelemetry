@@ -317,6 +317,7 @@ function buildSpans(shape: Shape, events: Event[], delegation: TraceValue | null
         }
       }
       tool.content = { input: tool.kind === "agent" ? (input.prompt ?? input) : input };
+      tool.ref = b.id;
       span!.children.push(tool);
       pending.set(b.id, { span: tool, callTime: t });
     });

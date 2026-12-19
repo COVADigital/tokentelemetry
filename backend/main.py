@@ -11690,6 +11690,14 @@ def _jsonl_events(path: Path) -> List[Dict[str, Any]]:
 _SUBAGENT_ID_RE = re.compile(r"^[\w.-]+$")
 
 
+def _claude_subagent_files(session_id: str) -> List[tuple]:
+    """(agent id, transcript) for each subagent of a Claude session."""
+    out = []
+    for f in CLAUDE_DIR.glob(f"projects/*/{session_id}/subagents/**/agent-*.jsonl"):
+        out.append((f.stem[len("agent-"):], f))
+    return sorted(out, key=lambda x: x[0])
+
+
 @app.get("/sessions/{session_id}/subagents/{agent_id}/trace")
 async def session_subagent_trace(session_id: str, agent_id: str, agent: str):
     """Raw trace of ONE subagent transcript, for the in-place drill-in viewer.
@@ -11731,6 +11739,24 @@ async def session_subagent_trace(session_id: str, agent_id: str, agent: str):
             return {"error": "Not found"}
         return _muse_trace_events(child)
     return {"error": "Invalid agent"}
+
+
+@app.get("/sessions/{session_id}/commands")
+def session_commands(session_id: str, agent: str):
+    """Shell commands a session ran, its Claude subagents included, with the
+    result the log recorded. `supported` is False when the agent's log format
+    isn't read for this, which is not the same as having run nothing."""
+    if agent not in _tool_activity.SUPPORTED:
+        return {"session_id": session_id, "supported": False, "commands": []}
+    events = _load_session_detail(session_id, agent, raw=True)
+    if not isinstance(events, list):
+        raise HTTPException(status_code=404, detail="Session not found")
+    found = _tool_activity.commands(events)
+    if agent == "claude":
+        for agent_id, path in _claude_subagent_files(session_id):
+            found += [{**c, "subagent": agent_id} for c in _tool_activity.commands(_jsonl_events(path))]
+        found.sort(key=lambda c: str(c["at"] or ""))
+    return {"session_id": session_id, "supported": True, "commands": found}
 
 
 @app.get("/sessions/{session_id}/delegation")
@@ -15615,6 +15641,7 @@ from fastapi import Body, HTTPException
 from summarizers import get_summarizer, available_summarizers, SummarizerError, KNOWN_BACKENDS
 import summaries as _summaries
 import summary_runs as _summary_runs
+import tool_activity as _tool_activity
 from summarizers.probe import probe as _probe_summarizer
 
 _SUMMARIZER_LIMITER = CapacityLimiter(1)

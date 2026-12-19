@@ -5,6 +5,7 @@ import { ListChevronsDownUp, ListChevronsUpDown, RotateCcw, Copy, Check, Search,
 import { useSearchParams } from "next/navigation";
 import type { Event } from "@/lib/traceEvents";
 import { readWorkspaceLocation, updateWorkspaceLocation, type WorkspaceView } from "@/lib/traceTree/workspace";
+import type { SessionCommand } from "@/lib/commands";
 import type { TraceSpan, TraceTiming } from "@/lib/traceTree/types";
 import {
   buildIndex,
@@ -13,6 +14,7 @@ import {
   expandAllIds,
   flattenVisible,
   isLazyAgent,
+  linkedSpanId,
   mainTokens,
   matchesFilter,
   peakConcurrency,
@@ -41,6 +43,8 @@ export interface TraceViewProps {
   onJumpToEvent?: (eventIndex: number) => void;
   /** API event records, including metadata filtered out of the readable trace. */
   sourceEvents?: Event[];
+  /** Results read from the log, by the call's own id. */
+  commands?: SessionCommand[];
   className?: string;
 }
 
@@ -52,7 +56,7 @@ const FILTERS: Array<[TraceFilter, string]> = [
 
 const MIN_WINDOW = 0.002;
 
-export default function TraceView({ roots, timing, notice, sessionStart, onLoadChild, onJumpToEvent, sourceEvents = [], className = "" }: TraceViewProps) {
+export default function TraceView({ roots, timing, notice, sessionStart, onLoadChild, onJumpToEvent, sourceEvents = [], commands, className = "" }: TraceViewProps) {
   const searchParams = useSearchParams();
   const location = readWorkspaceLocation(searchParams);
   const view = location.view;
@@ -66,7 +70,9 @@ export default function TraceView({ roots, timing, notice, sessionStart, onLoadC
 
   const [expanded, setExpanded] = useState<Set<string>>(() => defaultExpanded(roots));
   const [filter, setFilter] = useState<TraceFilter>("all");
-  const selectedId = location.span ?? roots[0]?.id ?? null;
+  // `ref:<id>` names a record by the agent's own id, so the link survives re-reading the log.
+  const linkedId = useMemo(() => linkedSpanId(index, location.span), [index, location.span]);
+  const selectedId = linkedId ?? roots[0]?.id ?? null;
   const [sourceEvent, setSourceEvent] = useState<Event | null>(null);
   const [search, setSearch] = useState("");
   const [copied, setCopied] = useState(false);
@@ -302,6 +308,11 @@ export default function TraceView({ roots, timing, notice, sessionStart, onLoadC
         <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(window.location.href); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { setCopied(false); } }} className="inline-flex items-center gap-2 rounded-md border border-[var(--tt-border)] px-3 py-2 text-xs text-[var(--tt-fg-muted)] hover:bg-[var(--tt-raised)]">{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy view link"}</button>
       </div>
       <div className="shrink-0 px-1 py-1">{statLine}</div>
+      {location.span && linkedId === null && roots.length > 0 && (
+        <p role="status" className="shrink-0 rounded-md border border-[var(--tt-warn-bd)] bg-[var(--tt-warn-bg)] px-3 py-2 text-[13px] text-[var(--tt-warn-fg)]">
+          The linked record is not in this log any more. The start of the session is shown instead.
+        </p>
+      )}
       {notice && <p className="shrink-0 px-1 text-xs leading-5 text-[var(--tt-fg-muted)]">{notice}</p>}
       {view === "conversation" && <button type="button" onClick={() => setOutlineOpen(value => !value)} aria-expanded={outlineOpen} className="shrink-0 self-start rounded-md border border-[var(--tt-border)] px-3 py-2 text-xs text-[var(--tt-brand)] @min-[800px]:hidden">{outlineOpen ? "Back to conversation" : "Show execution navigation"}</button>}
 
@@ -393,6 +404,7 @@ export default function TraceView({ roots, timing, notice, sessionStart, onLoadC
             onSelect={onSelectReveal}
             onZoom={zoomTo}
             onJumpToEvent={onJumpToEvent}
+            commands={commands}
           />}
         </aside>}
       </div>
@@ -406,6 +418,7 @@ export default function TraceView({ roots, timing, notice, sessionStart, onLoadC
             onSelect={onSelectReveal}
             onZoom={zoomTo}
             onJumpToEvent={onJumpToEvent}
+            commands={commands}
           /></EvidenceDrawer>
     </div>
   );

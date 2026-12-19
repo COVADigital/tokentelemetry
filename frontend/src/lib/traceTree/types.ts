@@ -63,6 +63,8 @@ export interface SkillInfo {
 export interface TraceSpan {
   /** Stable within one tree; used as a React key and for selection. */
   id: string;
+  /** The agent's own id for this record. Unlike `id`, it can't shift when the log is read again. */
+  ref?: string;
   kind: SpanKind;
   /** Model name, tool name, agent type, or "User prompt N". */
   title: string;
