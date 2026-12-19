@@ -330,13 +330,14 @@ def test_artifacts_rejects_symlink_escape_and_outside_paths():
 
 def test_artifacts_serves_legit_under_allowlist():
     with tempfile.TemporaryDirectory() as d:
-        # GEMINI_DIR is on the allow-list; point it at a tmpdir so the test
+        # Captures in tmp/*/artifacts are listed; point GEMINI_DIR at a tmpdir so the test
         # doesn't depend on the agent being installed on the machine running
         # it (e.g. a CI runner) or write into the user's real ~/.gemini.
         orig = main.GEMINI_DIR
         main.GEMINI_DIR = Path(d)
         try:
-            f = main.GEMINI_DIR / "tt_artifact_serve_test.txt"
+            f = main.GEMINI_DIR / "tmp" / "p" / "artifacts" / "shot.png"
+            f.parent.mkdir(parents=True)
             f.write_text("hello")
             status, served = _call_artifact(str(f))
             assert status == "ok"

@@ -726,8 +726,10 @@ async function start(options) {
     // TT_ALLOWED_ORIGINS opts extra hosts into the backend's CORS allowlist.
     // TT_AUTH_TOKEN (when set) turns on the remote-access gate; empty == off.
     // TT_REMOTE_CONNECT_URL backs the loopback-only /remote-access (QR) endpoint.
+    // TT_DASHBOARD_PORT is the only loopback port whose pages may read the API.
     env: {
       ...backendEnv,
+      TT_DASHBOARD_PORT: String(frontPort),
       TT_ALLOWED_ORIGINS: allowed,
       TT_AUTH_TOKEN: resolvedToken,
       TT_REMOTE_CONNECT_URL: connectUrl,

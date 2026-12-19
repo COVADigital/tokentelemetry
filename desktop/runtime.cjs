@@ -74,7 +74,7 @@ async function startDesktopServices({ spawn, python, npm, backendDir, frontendDi
   const isWindows = platform === "win32";
   const detached = !isWindows;
   const backend = spawn(python, ["main.py", "--host", LOCAL_HOST, "--port", String(apiPort)], {
-    cwd: backendDir, detached, env: childEnv, stdio: "inherit",
+    cwd: backendDir, detached, env: { ...childEnv, TT_DASHBOARD_PORT: String(frontendPort) }, stdio: "inherit",
   });
   // `npm` is "npm.cmd" on Windows, and Node cannot spawn a .cmd with
   // shell:false there — it throws EINVAL (nodejs/node#59210), so the desktop

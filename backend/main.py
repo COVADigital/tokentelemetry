@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Body, Request, Query
+from fastapi import Depends, FastAPI, Body, HTTPException, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from anyio import CapacityLimiter
@@ -26,6 +26,7 @@ from harness_config import (
 )
 import notifications as notif
 from tt_paths import canonical_project, data_dir
+from file_access import is_instruction_file, is_plain_id, rule as _file_rule, servable_file
 from quotas import (
     QuotaService, default_quota_providers,
 )
@@ -36,6 +37,7 @@ import harness_panels
 import codex_goals
 import hermes_telemetry as _ht
 import session_links
+from redact import redact
 import hashlib
 
 def _aware(dt):
@@ -385,16 +387,25 @@ def _pid_alive(pid: int) -> bool:
     except (ProcessLookupError, PermissionError, OSError):
         return False
 
-app = FastAPI(title="TokenTelemetry API")
+async def _plain_ids(request: Request) -> None:
+    """Ids become part of file names, so on every route they must not name a path."""
+    for name in ("session_id", "agent_id"):
+        for value in (request.path_params.get(name), request.query_params.get(name)):
+            if value and not is_plain_id(value):
+                raise HTTPException(status_code=400, detail="Invalid id")
+
+
+app = FastAPI(title="TokenTelemetry API", dependencies=[Depends(_plain_ids)])
 
 # Enable CORS for the Next.js frontend.
 #
 # The allowlist answers two different questions, so it is built from two
 # patterns rather than one:
 #
-#   1. Loopback, which is always allowed on any port. The user can move the
-#      frontend with --port, so the port genuinely varies and a pattern is the
-#      right tool for it.
+#   1. Loopback, on the dashboard's own port. bin/cli.js passes that port in
+#      TT_DASHBOARD_PORT, as do the desktop app and compose.yml; other pages on
+#      this PC (a dev server, a preview) have no business reading the API.
+#      Started by hand the port is unknown, so any loopback port is allowed.
 #   2. The hosts opted in via TT_ALLOWED_ORIGINS (comma-separated; bin/cli.js
 #      wires it up from --allowed-origins) for remote / tailnet access. This
 #      half is empty by default, so default behavior stays loopback-only.
@@ -438,8 +449,10 @@ def _origin_host(raw: str) -> str:
 
 
 def _loopback_origin_regex() -> str:
-    """Loopback on any port. Always active, never configurable."""
-    return r"^https?://(?:" + "|".join(_LOOPBACK_ORIGIN_HOSTS) + r")(?::\d+)?$"
+    """Loopback, on the dashboard's port when it is known. Always active."""
+    port = os.environ.get("TT_DASHBOARD_PORT", "").strip()
+    known = port.isdigit() and port not in ("80", "443")  # browsers leave those two out
+    return r"^https?://(?:" + "|".join(_LOOPBACK_ORIGIN_HOSTS) + ")" + (f":{port}$" if known else r"(?::\d+)?$")
 
 
 def _remote_origin_regex() -> Optional[str]:
@@ -514,12 +527,26 @@ def _presented_token(request: Request) -> str:
     return (request.query_params.get("token") or "").strip()
 
 
+def _is_foreign_name(host_header: str) -> bool:
+    """True for a domain name that is neither this PC's nor opted in. A website can
+    point its own name at 127.0.0.1, and its pages then count as same-origin here;
+    the name in Host is what gives it away. Plain addresses can't be used that way."""
+    host = _origin_host(host_header)
+    if not host or host.startswith("[") or re.fullmatch(r"[\d.]+", host):
+        return False
+    allowed = {_origin_host(h) for h in os.environ.get("TT_ALLOWED_ORIGINS", "").split(",")}
+    return host != "localhost" and host not in allowed
+
+
 class RemoteAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        client = request.client.host if request.client else None
+        if _is_loopback(client) and _is_foreign_name(request.headers.get("host", "")):
+            return JSONResponse(status_code=403, content={
+                "detail": "This address is not allowed. Add its name to --allowed-origins to use it."})
         token = os.environ.get("TT_AUTH_TOKEN", "").strip()
         if not token:
             return await call_next(request)  # gate disabled (local default)
-        client = request.client.host if request.client else None
         if _is_loopback(client):
             return await call_next(request)  # local is always exempt
         presented = _presented_token(request)
@@ -10414,39 +10441,33 @@ async def get_remote_access(request: Request):
     return {"enabled": True, "url": url, "token": token}
 
 
+def _artifact_rules():
+    """The folders and file types the scanners list as artifacts, and nothing else:
+    an agent's own folder also holds its sign-in, settings and history."""
+    media = "png|jpe?g|webp|gif|mp4|mov|webm"
+    shown = r"(?:[^/.][^/]*/)+[^/]+"  # at least one folder deep, none of them hidden
+    return [
+        _file_rule(CLAUDE_DIR / "projects", r"(?:[^/]+/)?memory/[^/]+\.md|" + shown + r"\.html?"),
+        *(_file_rule(d, shown + rf"\.(?:md|{media})") for d in ANTIGRAVITY_BRAIN_DIRS),
+        _file_rule(GEMINI_DIR / "antigravity" / "browser_recordings", shown + r"\.(?:png|jpe?g|webp)"),
+        _file_rule(GEMINI_DIR / "tmp", rf"[^/]+/artifacts/[^/]+\.(?:{media})"),
+        _file_rule(CURSOR_DIR / "projects", r"[^/]+/terminals/[^/]+\.txt"),
+        _file_rule(CLINE_VSCODE_DIR / "tasks", r"[^/]+/api_conversation_history\.json"),
+        _file_rule(KIMI_SESSIONS_DIR, r"[^/]+/[^/]+/wire\.jsonl"),
+    ]
+
+
 @app.get("/artifacts")
 @app.head("/artifacts")  # the artifacts-tab preview HEAD-checks file existence
 async def get_artifact(path: str):
-    """Stream a local artifact file securely."""
+    """Stream one of the files the dashboard lists as a session's artifact."""
     from fastapi.responses import FileResponse
-    p = Path(path)
-    # Security: only serve files from known agent directories. We compare the
-    # *resolved* path (symlinks collapsed) against each resolved allow-root, so a
-    # symlink planted inside an allowed dir that points outside it is rejected.
-    # Antigravity's brain/CLI stores live under GEMINI_DIR already, but we list
-    # them explicitly so the allow-list survives any future narrowing of that
-    # root (and documents that those artifacts are intentionally served).
-    allowed = [CLAUDE_DIR, CODEX_DIR, GEMINI_DIR, QWEN_DIR, VIBE_DIR, CURSOR_DIR,
-               VSCODE_BASE, CURSOR_BASE, KIMI_DIR, *ANTIGRAVITY_BRAIN_DIRS, ANTIGRAVITY_CLI_DIR]
-    try:
-        resolved = p.resolve()
-    except Exception:
-        resolved = None
-    is_safe = False
-    if resolved is not None:
-        for a in allowed:
-            try:
-                if resolved.is_relative_to(a.resolve()):
-                    is_safe = True; break
-            except Exception: continue
-
-    if not is_safe or resolved is None or not resolved.exists() or not resolved.is_file():
-        from fastapi import HTTPException
+    found = servable_file(path, _artifact_rules())
+    if found is None:
         raise HTTPException(status_code=403, detail="Unauthorized or not found")
-
-    # Serve the validated, resolved path (not the raw input) so the file we
-    # checked is exactly the file we return — closes any symlink-swap window.
-    return FileResponse(str(resolved))
+    # Pages are written by agents. Opened directly they must not run scripts on this address.
+    return FileResponse(str(found), headers={
+        "Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/cache/status")
@@ -10694,6 +10715,8 @@ async def get_new_records(session_id: str, agent: str, after: int = Query(ge=0))
 
 
 def _load_session_detail(session_id: str, agent: str, *, raw: bool = False):
+    if not is_plain_id(session_id):  # also reached with ids a model or a saved note supplied
+        return {"error": "Not found"}
     if agent == "claude":
         files = list(CLAUDE_DIR.glob(f"projects/**/{session_id}.jsonl")) or list(CLAUDE_DIR.glob(f"sessions/{session_id}.json"))
         if not files: return {"error": "Not found"}
@@ -11842,6 +11865,8 @@ async def list_bookmarks(session_id: Optional[str] = None, check: bool = False):
 @app.post("/bookmarks")
 async def save_bookmark(b: BookmarkIn):
     """Save a record or a whole session (empty `ref`), or update its label, tag and note."""
+    if not is_plain_id(b.session_id):
+        raise HTTPException(status_code=400, detail="Invalid id")
     if b.tag and b.tag not in _workbench.TAGS:
         raise HTTPException(status_code=400, detail="Unknown tag")
     label = b.label.strip()
@@ -15574,7 +15599,14 @@ def _mcps_from_claude_settings(p: Path, scope: str):
     d = _read_json(p) or {}
     # Claude stores servers in ~/.claude.json (projects) or .mcp.json
     servers = d.get("mcpServers") or d.get("servers") or {}
-    return [{"name": n, "scope": scope, "agent": "claude", "command": (v.get("command") if isinstance(v, dict) else None), "type": (v.get("type") if isinstance(v, dict) else None), "source": str(p)} for n, v in servers.items()] if isinstance(servers, dict) else []
+    return [_mcp_row(n, v if isinstance(v, dict) else {}, scope, "claude", p) for n, v in servers.items()] if isinstance(servers, dict) else []
+
+def _mcp_row(name: str, cfg: Dict[str, Any], scope: str, agent: str, p: Path) -> Dict[str, Any]:
+    """One server without its secrets: env, headers and arguments stay behind, and an
+    address keeps only its host."""
+    safe = _recall_sources.strip_secrets(cfg)
+    return {"name": name, "scope": scope, "agent": agent, "command": redact(safe["command"]) or None,
+            "url": safe["url"] or None, "type": cfg.get("type"), "source": str(p)}
 
 def _mcps_from_json(p: Path, scope: str, agent: str):
     d = _read_json(p) or {}
@@ -15583,26 +15615,25 @@ def _mcps_from_json(p: Path, scope: str, agent: str):
     out = []
     for n, v in servers.items():
         if isinstance(v, dict):
-            out.append({"name": n, "scope": scope, "agent": agent, "command": v.get("command"), "url": v.get("url"), "type": v.get("type"), "source": str(p)})
+            out.append(_mcp_row(n, v, scope, agent, p))
     return out
 
 def _mcps_from_codex_toml(p: Path, scope: str):
     if not p.exists(): return []
     try: txt = p.read_text()
     except Exception: return []
-    out = []
-    current = None
+    servers: Dict[str, Dict[str, Any]] = {}
+    current: Optional[Dict[str, Any]] = None
     for line in txt.splitlines():
         s = line.strip()
-        if s.startswith("[mcp_servers."):
-            current = {"name": s[len("[mcp_servers."):].rstrip("]").strip('"'), "scope": scope, "agent": "codex", "source": str(p)}
-            out.append(current)
-        elif current and "=" in s and not s.startswith("["):
+        if s.startswith("["):
+            # Only the server's own table. [mcp_servers.x.env] and its like hold secrets.
+            m = re.match(r"""\[mcp_servers\.("[^"]+"|'[^']+'|[^.\]"']+)\]""", s)
+            current = servers.setdefault(m.group(1).strip("\"'"), {}) if m else None
+        elif current is not None and "=" in s:
             k, v = s.split("=", 1)
             current[k.strip()] = v.strip().strip('"')
-        elif s.startswith("["):
-            current = None
-    return out
+    return [_mcp_row(n, cfg, scope, "codex", p) for n, cfg in servers.items()]
 
 def _collect_subagents(base: Path, scope: str, agent: str):
     """Claude Code subagents: *.md files under agents/ with frontmatter."""
@@ -15670,6 +15701,7 @@ def _collect_commands(base: Path, scope: str, agent: str):
     return out
 
 def _memory_preview(p: Path, scope: str, agent: str):
+    if not is_instruction_file(p): return None
     try: txt = p.read_text(errors="ignore")
     except Exception: return None
     return {"scope": scope, "agent": agent, "path": str(p), "name": p.name, "preview": txt[:2000], "truncated": len(txt) > 2000, "size": len(txt)}
@@ -16235,9 +16267,31 @@ def summarizer_available():
         {"name": s.name, "display_name": s.display_name} for s in available_summarizers()
     ]}
 
+#: Stands for the saved API key wherever the settings leave this process.
+_SAVED_KEY = "********"
+
+
+def _without_key(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    server = cfg.get("openai_compat")
+    if not isinstance(server, dict) or not server.get("api_key"):
+        return cfg
+    return {**cfg, "openai_compat": {**server, "api_key": _SAVED_KEY}}
+
+
+def _with_saved_key(server: Any) -> Any:
+    """Settings from the page, with the stand-in turned back into the key. Only for the
+    address the key was saved with, or a page could have it sent somewhere else."""
+    if not isinstance(server, dict) or server.get("api_key") != _SAVED_KEY:
+        return server
+    saved = _summaries.load_config().get("openai_compat") or {}
+    if str(server.get("endpoint") or "").rstrip("/") != str(saved.get("endpoint") or "").rstrip("/"):
+        raise HTTPException(status_code=400, detail="The server address changed, so enter the API key again.")
+    return {**server, "api_key": saved.get("api_key") or ""}
+
+
 @app.get("/config/summarizer")
 def get_summarizer_config():
-    return _summaries.load_config()
+    return _without_key(_summaries.load_config())
 
 @app.put("/config/summarizer")
 def put_summarizer_config(cfg: dict = Body(...)):
@@ -16252,14 +16306,14 @@ def put_summarizer_config(cfg: dict = Body(...)):
             detail=f"unknown summarizer backend {backend!r}; expected one of {sorted(KNOWN_BACKENDS)}",
         )
     with _SUMMARIZER_CONFIG_UPDATE_LOCK:
-        saved = _summaries.save_config(cfg)
+        saved = _summaries.save_config({**cfg, "openai_compat": _with_saved_key(cfg.get("openai_compat"))})
         try:
             _telemetry.update_context(
                 summarizer_backend=(saved.get("backend") if saved.get("enabled") else "none") or "none"
             )
         except Exception:
             pass
-    return saved
+    return _without_key(saved)
 
 
 @app.get("/summarizer/ollama/models")
@@ -16293,7 +16347,7 @@ def _test_openai_compat(cfg: dict):
     from summarizers.errors import classify as _classify_err
 
     options = cfg.get("openai_compat") if isinstance(cfg.get("openai_compat"), dict) else cfg
-    sm = OpenAICompatSummarizer(model=cfg.get("model"), config=options)
+    sm = OpenAICompatSummarizer(model=cfg.get("model"), config=_with_saved_key(options))
     try:
         sample = sm.summarize("Reply with the single word: ok", timeout=30)
         return {"ok": True, "sample": sample[:200], "endpoint": sm.endpoint}
