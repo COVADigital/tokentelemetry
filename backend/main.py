@@ -11948,6 +11948,105 @@ def delete_project_item(item_id: int, project: str):
     return {"ok": True}
 
 
+# What each log says about files, kept until that log changes: reading them again
+# for every file would take seconds.
+# shortcut: in memory for the last 200 sessions, store it if projects get much bigger.
+_FILE_LOGS: Dict[tuple, tuple] = {}
+_FILE_LOGS_LOCK = Lock()
+
+
+def _file_log(session_id: str, agent: str) -> Dict[str, List[Dict[str, Any]]]:
+    log = _codex_rollout_files(session_id) if agent == "codex" else [_resolve_transcript_path(agent, session_id)]
+    subagents = _claude_subagent_files(session_id) if agent == "claude" else []
+    stamp = []
+    for f in [*log, *(p for _, p in subagents)]:
+        if f:
+            st = f.stat()
+            stamp.append((str(f), st.st_mtime_ns, st.st_size))
+    key = (agent, session_id)
+    with _FILE_LOGS_LOCK:
+        kept = _FILE_LOGS.get(key)
+        if kept and stamp and kept[0] == stamp:
+            return kept[1]
+    events = _load_session_detail(session_id, agent, raw=True)
+    if not isinstance(events, list):
+        raise FileNotFoundError(session_id)
+    found = _file_activity.collect(events)
+    for agent_id, path in subagents:
+        more = _file_activity.collect(_jsonl_events(path), agent_id)
+        found["touched"] += more["touched"]
+        found["commands"] += more["commands"]
+    with _FILE_LOGS_LOCK:
+        _FILE_LOGS.pop(key, None)
+        _FILE_LOGS[key] = (stamp, found)
+        while len(_FILE_LOGS) > 200:
+            _FILE_LOGS.pop(next(iter(_FILE_LOGS)))
+    return found
+
+
+def _project_file_logs(project: str, sessions: List[Dict[str, Any]], limit: int) -> Dict[str, Any]:
+    """Logs of the newest sessions started in the project or a folder inside it,
+    and a count of everything that could not be looked at."""
+    project = canonical_project(project)
+    mine = [s for s in sessions if s.get("project") == project or str(s.get("project") or "").startswith(project.rstrip("/") + "/")]
+    if not project or not mine:
+        raise HTTPException(status_code=404, detail="No sessions in that project")
+    readable: List[Dict[str, Any]] = []
+    other: Dict[str, int] = {}
+    gone = 0
+    for s in mine:
+        if s.get("usage_missing") == "transcript_gone":
+            gone += 1
+        elif s["agent"] not in _tool_activity.SUPPORTED:
+            other[s["agent"]] = other.get(s["agent"], 0) + 1
+        else:
+            readable.append(s)
+    readable.sort(key=lambda s: str(s.get("timestamp") or ""), reverse=True)
+    logs, unreadable = [], 0
+    for s in readable[:limit]:
+        try:
+            logs.append((s, _file_log(s["id"], s["agent"])))
+        except Exception:
+            _log.warning("could not read a session for file activity", exc_info=True)
+            unreadable += 1
+    return {"logs": logs, "coverage": {"checked": len(logs), "total": len(readable), "unreadable": unreadable,
+                                       "log_gone": gone, "other_agents": other}}
+
+
+@app.get("/projects/files")
+async def project_files(project: str, limit: int = Query(default=40, ge=1, le=500)):
+    """Files in a project that agents' tool calls changed or read."""
+    sessions = await _known_sessions()
+
+    def work():
+        found = _project_file_logs(project, sessions, limit)
+        rows = _file_activity.files(((s["id"], log) for s, log in found["logs"]), project)
+        return {"project": canonical_project(project), "files": rows[:1000], "file_count": len(rows), "coverage": found["coverage"]}
+    return await _asyncio.to_thread(work)
+
+
+@app.get("/projects/file-activity")
+async def project_file_activity(project: str, path: str = Query(min_length=1, max_length=1000), limit: int = Query(default=40, ge=1, le=500)):
+    """What the logs say about one file. ``path`` is full or relative to the
+    project. The file itself is never opened, or even looked for."""
+    target = _file_activity.inside(canonical_project(project), path) if "\0" not in path else None
+    if not target:
+        raise HTTPException(status_code=400, detail="That file is not in this project")
+    sessions = await _known_sessions()
+
+    def work():
+        found = _project_file_logs(project, sessions, limit)
+        rows = []
+        for s, log in found["logs"]:
+            items = _file_activity.for_file(log, target)
+            if items:
+                rows.append({"id": s["id"], "agent": s["agent"], "title": s.get("display") or s.get("text"),
+                             "timestamp": s.get("timestamp"), "parent_session_id": s.get("parent_session_id"),
+                             "items": items[-_file_activity.MAX_ROWS:], "item_count": len(items)})
+        return {"project": canonical_project(project), "path": target, "sessions": rows, "coverage": found["coverage"]}
+    return await _asyncio.to_thread(work)
+
+
 class ProjectIn(BaseModel):
     project: str = Field(min_length=1, max_length=1000)
 
@@ -16074,6 +16173,7 @@ import tool_activity as _tool_activity
 import workbench as _workbench
 import project_resume as _project_resume_mod
 import backup as _backup
+import file_activity as _file_activity
 from summarizers.probe import probe as _probe_summarizer
 
 _SUMMARIZER_LIMITER = CapacityLimiter(1)

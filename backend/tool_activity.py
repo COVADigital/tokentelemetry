@@ -193,7 +193,7 @@ def _locations(output: str, limit: int = 12) -> List[Dict[str, Any]]:
 
 
 def _record(ref: str, at: Any, command: str, cwd: Any, state: Optional[str], code: Optional[int],
-            errored: bool, output: str, seconds: Optional[float]) -> Dict[str, Any]:
+            errored: bool, output: str, seconds: Optional[float], keep_text: bool = False) -> Dict[str, Any]:
     output = _ANSI.sub("", output or "")
     kinds = check_kinds(command)
     state = state or _judge(kinds, command, code, errored, output)
@@ -201,7 +201,7 @@ def _record(ref: str, at: Any, command: str, cwd: Any, state: Optional[str], cod
     return {
         "ref": ref, "at": at, "checks": kinds, "cwd": cwd, "state": state,
         # The trace already holds the text of everything else.
-        "command": command[:_COMMAND_MAX] if kinds else "",
+        "command": command[:_COMMAND_MAX] if kinds or keep_text else "",
         "title": _title(command),
         "exit_code": code, "seconds": None if state in ("background", "no_result") else seconds,
         "counts": result_counts(output) if "test" in kinds and done else None,
@@ -209,7 +209,7 @@ def _record(ref: str, at: Any, command: str, cwd: Any, state: Optional[str], cod
     }
 
 
-def _codex_commands(call: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
+def _codex_commands(call: Dict[str, Any], keep_text: bool) -> Iterator[Dict[str, Any]]:
     """Newer Codex logs record each command it ran, with its own exit code."""
     for it in call["items"]:
         if it.get("type") != "CommandExecution":
@@ -224,13 +224,14 @@ def _codex_commands(call: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
         state = "no_result" if code is None and it.get("status") not in ("completed", "failed") else None
         cwd = re.sub(r"^file:///(?=[A-Za-z]:)|^file://", "", str(it.get("cwd") or "")) or None
         yield _record(call["ref"], it["_at"], str(cmd or ""), cwd, state, code,
-                      it.get("status") == "failed", str(it.get("aggregated_output") or ""), secs)
+                      it.get("status") == "failed", str(it.get("aggregated_output") or ""), secs, keep_text)
 
 
-def commands(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def commands(events: List[Dict[str, Any]], keep_text: bool = False) -> List[Dict[str, Any]]:
+    """``keep_text`` keeps the text of every command, not only of the checks."""
     out: List[Dict[str, Any]] = []
     for call in calls(events):
-        ran = list(_codex_commands(call))
+        ran = list(_codex_commands(call, keep_text))
         if ran:
             out.extend(ran)
             continue
@@ -262,5 +263,5 @@ def commands(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             elif "Process running with session ID" in text[:400]:
                 state = "background"
         out.append(_record(call["ref"], call["at"], str(cmd), args.get("workdir") or args.get("cwd") or call["cwd"], state, code,
-                           call["error"], text or "", _seconds(call["at"], call["ended"])))
+                           call["error"], text or "", _seconds(call["at"], call["ended"]), keep_text))
     return out

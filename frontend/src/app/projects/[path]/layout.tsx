@@ -5,7 +5,7 @@ import { useParams, usePathname } from "next/navigation";
 import { useMemo } from "react";
 import {
   ChevronRight, Folder, Activity, Sparkles, ClipboardList, Settings2,
-  Clock, Users, Zap, GitBranch, Wallet, Globe,
+  Clock, Users, Zap, GitBranch, Wallet, Globe, FileText,
 } from "lucide-react";
 
 import { useResource } from "@/lib/api";
@@ -20,6 +20,7 @@ import { useProjectPath } from "@/components/Privacy";
 
 const TABS = [
   { key: "activity",  label: "Activity",  icon: Activity,      href: "activity"  },
+  { key: "files",     label: "Files",     icon: FileText,      href: "files"     },
   { key: "insights",  label: "Insights",  icon: Sparkles,      href: "insights"  },
   { key: "plans",     label: "Plans",     icon: ClipboardList, href: "plans"     },
   { key: "artifacts", label: "Artifacts", icon: Globe,         href: "artifacts" },

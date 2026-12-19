@@ -20,6 +20,7 @@ import { apiFetch, artifactUrl, useResource } from "@/lib/api";
 import { formatTokens, formatCost } from "@/lib/format";
 import { timeAgo } from "@/lib/notifications";
 import { resolveSessionBackTarget } from "@/lib/navigation";
+import { FileProjectContext } from "@/components/files/FileHistoryLink";
 import { CostStatus, COST_STATUS_LABELS, COST_STATUS_HINTS, outcomeLabel } from "@/lib/hermesTelemetry";
 import { normalizeTraceEvents, type Event } from "@/lib/traceEvents";
 import { traceAdapter, type TraceSpan } from "@/lib/traceTree";
@@ -1440,7 +1441,7 @@ export default function SessionDetailPage() {
              </div>
              {/* Reading follows the summary and delegated work. */}
              {showTrace && (
-               <div id="session-workspace" className="h-full min-h-[600px] scroll-mt-4"><TraceView
+               <div id="session-workspace" className="h-full min-h-[600px] scroll-mt-4"><FileProjectContext.Provider value={sessionInfo?.project ?? null}><TraceView
                  key={`${agent}:${id}`}
                  roots={traceRoots}
                  sourceEvents={rawEvents}
@@ -1452,7 +1453,7 @@ export default function SessionDetailPage() {
                  saved={savedRefs}
                  onBookmark={bookmarkSpan}
                  className="mb-8 h-full min-h-[600px]"
-               /></div>
+               /></FileProjectContext.Provider></div>
              )}
              {/* Messages exchanged with other local sessions. Self-hides when this
                  session has no peer traffic, which is the usual case. Gated on

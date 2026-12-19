@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Check, Copy, ExternalLink, ZoomIn } from "lucide-react";
 import { Badge } from "@/components/ui";
+import FileHistoryLink from "@/components/files/FileHistoryLink";
 import BookmarkButton from "@/components/saved/BookmarkButton";
 import { STATE, commandFacts, type SessionCommand } from "@/lib/commands";
 import type { TraceSpan } from "@/lib/traceTree/types";
@@ -123,6 +124,7 @@ export default function SpanDetail(p: Props) {
         {span.label && <p className="text-xs leading-relaxed text-[var(--tt-fg-muted)]">{span.label}</p>}
         <Kv rows={[...when, ...(span.error ? ([["Result", <span key="e" className="text-[var(--tt-danger-fg)]">error</span>]] as Array<[string, ReactNode]>) : [])]} />
         {ran.map((c, i) => <CommandResult key={i} c={c} />)}
+        <FileHistoryLink input={span.content?.input} />
         <ContentSection key={`${span.id}-in`} label="Input" value={span.content?.input} accent="input" autoFormat />
         <ContentSection key={`${span.id}-out`} label="Output" value={span.content?.output} accent="output" error={span.error} autoFormat />
         {resumed && (
