@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
-  Settings2, CreditCard, Bot, Database, Shield, Plug, Keyboard, Search, ChevronRight,
+  Settings2, CreditCard, Bot, Database, DatabaseBackup, Shield, Plug, Keyboard, Search, ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { SETTINGS_CATEGORIES, categoryAnchor } from "./categories";
@@ -12,6 +12,7 @@ const CATEGORY_ICONS: Record<string, typeof Settings2> = {
   agents: Bot,
   billing: CreditCard,
   data: Database,
+  backup: DatabaseBackup,
   privacy: Shield,
   access: Plug,
   shortcuts: Keyboard,

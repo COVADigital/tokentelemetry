@@ -96,6 +96,17 @@ export const SETTINGS_CATEGORIES: SettingCategory[] = [
     ],
   },
   {
+    id: "backup",
+    label: "Backup & restore",
+    items: [
+      {
+        id: "backup",
+        label: "Backup and restore",
+        description: "Copy your settings, notes and history, or bring them back.",
+      },
+    ],
+  },
+  {
     id: "privacy",
     label: "Privacy",
     items: [

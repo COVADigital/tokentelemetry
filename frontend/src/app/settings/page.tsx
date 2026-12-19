@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Settings2, Sparkles, Check, Loader2, RefreshCw, CreditCard, Bot, Database, Shield, Plug, Keyboard, History } from "lucide-react";
+import { Settings2, Sparkles, Check, Loader2, RefreshCw, CreditCard, Bot, Database, DatabaseBackup, Shield, Plug, Keyboard, History } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { PageHeader, Section, Card, CardHeader, CardTitle, Button, Badge, Skeleton } from "@/components/ui";
 import { BackendPicker } from "@/components/summarizer/BackendPicker";
@@ -9,6 +9,7 @@ import { SearchPreferences } from "@/components/recall/SearchPreferences";
 import { BillingSettings } from "@/components/settings/BillingSettings";
 import { AgentFeatureFlags } from "@/components/settings/AgentFeatureFlags";
 import { RetentionSettings } from "@/components/settings/RetentionSettings";
+import { BackupSettings } from "@/components/settings/BackupSettings";
 import UsagePrivacySettings from "@/components/settings/UsagePrivacySettings";
 import { ShortcutSettings } from "@/components/settings/ShortcutSettings";
 import { TextSizeSetting } from "@/components/settings/TextSizeSetting";
@@ -33,6 +34,7 @@ const CATEGORY_ICONS: Record<string, typeof Settings2> = {
   recall: History,
   billing: CreditCard,
   data: Database,
+  backup: DatabaseBackup,
   privacy: Shield,
   access: Plug,
   shortcuts: Keyboard,
@@ -204,7 +206,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="px-6 py-8 lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-10 mx-auto max-w-6xl">
+    <div className="w-full px-6 py-8 lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-10 mx-auto max-w-6xl">
       <aside className="mb-8 lg:mb-0 lg:sticky lg:top-6 lg:self-start lg:h-fit">
         <SettingsNav active={active} />
       </aside>
@@ -341,6 +343,12 @@ export default function SettingsPage() {
             description="Keep analytics history alive after agents prune their own transcripts. Core session stats are always retained; opt in per agent to also archive full transcripts, and reclaim space anytime without losing your history."
           >
             <RetentionSettings />
+          </Section>
+        ))}
+
+        {cat("backup", (
+          <Section title="Backup & restore" description="A copy of what TokenTelemetry itself keeps, on this PC or another drive.">
+            <BackupSettings />
           </Section>
         ))}
 

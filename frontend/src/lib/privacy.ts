@@ -204,7 +204,7 @@ function walk(value: Json, key: string, mode: Mode, inInput: boolean): Json {
 }
 
 /** The app's own wording, where only names, paths and addresses have to go. */
-const APP_TEXT = /^\/(?:version|agents|quotas|collection|summarizer|telemetry|remote-access|config\/|recall\/(?:settings|capability|acceleration|index\/status|setup))/;
+const APP_TEXT = /^\/(?:version|backup|agents|quotas|collection|summarizer|telemetry|remote-access|config\/|recall\/(?:settings|capability|acceleration|index\/status|setup))/;
 const RECORDS = /^\/sessions\/[^/?]+(?:\?|$|\/(?!summary|commands|folder|delegation|links))/;
 
 export function mask(data: Json, path: string): Json {

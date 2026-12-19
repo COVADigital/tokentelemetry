@@ -12002,6 +12002,68 @@ def _draft_project_resume(project: str, sessions: List[Dict[str, Any]], cfg: Dic
             "error_info": _classify_err(error, backend_name=backend) if error else None}
 
 
+class BackupFolderIn(BaseModel):
+    folder: str = Field(default="", max_length=1000)
+
+
+class BackupIn(BaseModel):
+    """An empty body, but a JSON one: a web page elsewhere cannot send that here without asking first."""
+
+
+class RestoreIn(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+
+
+def _this_pc_only(request: Request) -> None:
+    """Backups hold every stored conversation, so only the PC itself gets near them:
+    not a remote device with the token, not one arriving through a local proxy, and
+    not a web page that points its own name at this address."""
+    client = request.client.host if request.client else None
+    forwarded = any(h in request.headers for h in ("x-forwarded-for", "x-real-ip", "forwarded"))
+    if not _is_loopback(client) or forwarded or request.url.hostname not in _LOOPBACK_HOSTS:
+        raise HTTPException(status_code=403, detail="Backups can only be managed on the PC that runs TokenTelemetry.")
+
+
+def _backup_call(call, *args):
+    try:
+        call(*args)
+    except _backup.BackupError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except OSError as e:
+        raise HTTPException(status_code=409, detail=f"That folder cannot be used: {e.strerror or type(e).__name__}.")
+    return _backup.report()
+
+
+@app.get("/backup")
+def get_backup(request: Request):
+    """Where backups are, what they hold, the last results, and progress of a running one."""
+    _this_pc_only(request)
+    return _backup.report()
+
+
+@app.post("/backup")
+def make_backup(_body: BackupIn, request: Request):
+    _this_pc_only(request)
+    return _backup_call(_backup.start_backup, _local_commit())
+
+
+@app.put("/backup/folder")
+def set_backup_folder(body: BackupFolderIn, request: Request):
+    _this_pc_only(request)
+    return _backup_call(_backup.choose_folder, body.folder)
+
+
+@app.post("/backup/restore")
+def restore_backup(body: RestoreIn, request: Request):
+    """Put one of the listed backups back. Copies the current data first."""
+    _this_pc_only(request)
+    if _SUMMARIZER_LIMITER.borrowed_tokens:
+        raise HTTPException(status_code=409, detail="A summary is being written. Restore when it has finished.")
+    if _recall_job is not None and _recall_job.status()["state"] == "running":
+        raise HTTPException(status_code=409, detail="Recall is indexing. Restore when it has finished.")
+    return _backup_call(_backup.start_restore, body.path, _local_commit())
+
+
 class WorkItemIn(BaseModel):
     title: Optional[str] = Field(default=None, max_length=200)
     note: Optional[str] = Field(default=None, max_length=10_000)
@@ -16011,6 +16073,7 @@ import summary_runs as _summary_runs
 import tool_activity as _tool_activity
 import workbench as _workbench
 import project_resume as _project_resume_mod
+import backup as _backup
 from summarizers.probe import probe as _probe_summarizer
 
 _SUMMARIZER_LIMITER = CapacityLimiter(1)
