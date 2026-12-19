@@ -9,6 +9,7 @@ import hmac
 import json
 import yaml
 import sqlite3
+from itertools import islice
 from pathlib import Path
 from typing import Callable, List, Optional, Dict, Any, Set, Iterable, Tuple
 from pydantic import BaseModel, Field
@@ -11830,6 +11831,177 @@ def delete_bookmark(bookmark_id: int):
     return {"ok": True}
 
 
+class ProjectItemIn(BaseModel):
+    project: str = Field(min_length=1, max_length=1000)
+    id: Optional[int] = None
+    key: Optional[str] = Field(default=None, max_length=600)
+    kind: str = Field(default="next", pattern="^(task|issue|next)$")
+    text: str = Field(min_length=1, max_length=2000)
+    source: str = Field(default="you", pattern="^(you|request|check|saved|draft)$")
+    session_id: Optional[str] = Field(default=None, max_length=200)
+    agent: Optional[str] = Field(default=None, max_length=40)
+    ref: Optional[str] = Field(default=None, max_length=400)
+    at: Optional[str] = Field(default=None, max_length=40)
+    edited: bool = False
+    resolved: bool = False
+
+
+_RESUME_SESSIONS = 3
+
+
+def _log_head(path: Path) -> List[Dict[str, Any]]:
+    """The first events of a log, without reading the rest."""
+    out = []
+    with _open_maybe_zst(path) as f:
+        for line in islice(f, 40):
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+    return [e for e in out if isinstance(e, dict)]
+
+
+def _project_resume(project: str, sessions: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The last few conversations in a project, whichever agent they were with."""
+    recent: List[Dict[str, Any]] = []
+    unreadable = 0
+    mine = [s for s in sessions if s.get("project") == project]
+    for s in sorted(mine, key=lambda s: str(s.get("timestamp") or ""), reverse=True):
+        if s.get("parent_session_id") or s.get("usage_missing") == "transcript_gone":
+            continue
+        if len(recent) == _RESUME_SESSIONS:
+            break
+        try:
+            log = next(iter(_codex_rollout_files(s["id"])), None) if s["agent"] == "codex" else \
+                _resolve_transcript_path("claude", s["id"]) if s["agent"] == "claude" else None
+            if log and _project_resume_mod.started_by_program(_log_head(log)):
+                continue
+            raw = _load_session_detail(s["id"], s["agent"], raw=True)
+        except Exception:
+            _log.warning("could not read a session for the project card", exc_info=True)
+            unreadable += 1
+            continue
+        events = _summaries.normalize_detail(raw)
+        said = _project_resume_mod.last_exchange(events)
+        if not said["request"]:
+            continue
+        commands = session_commands(s["id"], s["agent"])["commands"]
+        narrative = (_summaries.get_cached(s["id"]) or {}).get("narrative") or {}
+        recent.append({
+            "id": s["id"], "agent": s["agent"], "title": s.get("display") or s.get("text"),
+            "timestamp": s.get("timestamp"), "has_plan": bool(s.get("has_plan")), "commands": commands,
+            "request": said["request"], "request_ref": said["request_ref"],
+            "request_at": said["request_at"] if isinstance(said["request_at"], str) else None,
+            "reply": said["reply"], "reply_ref": said["reply_ref"],
+            "summary": narrative.get("intent_outcome") or None,
+        })
+    found = []
+    if recent:
+        last = recent[0]
+        found.append({"key": f"request:{last['id']}:{last['request_ref'] or ''}", "kind": "task", "source": "request",
+                      "text": _project_resume_mod.first_lines(last["request"]), "session_id": last["id"],
+                      "agent": last["agent"], "ref": last["request_ref"], "at": last["request_at"]})
+    found += _project_resume_mod.failing_checks(recent)
+    found += [{"key": f"saved:{b['id']}", "kind": "next" if b["tag"] == "follow-up" else "issue", "source": "saved",
+               "text": b["label"], "session_id": b["session_id"], "agent": b["agent"], "ref": b["ref"], "at": b["recorded_at"]}
+              for b in _workbench.bookmarks() if b["project"] == project and b["tag"] in ("follow-up", "failure")]
+    ids = {s["id"] for s in mine}
+    return {
+        "project": project, "sessions": recent, "unreadable": unreadable, "items": _project_resume_mod.merge(found, _workbench.project_items(project)),
+        "work_items": [{"id": w["id"], "title": w["title"]} for w in _workbench.work_items()
+                       if not w["done_at"] and any(m["session_id"] in ids for m in w["members"])],
+    }
+
+
+def _resume_payload(project: str, sessions: List[Dict[str, Any]]) -> Dict[str, Any]:
+    out = _project_resume(project, sessions)
+    for s in out["sessions"]:
+        del s["commands"]
+        s["title"] = s["title"] or _project_resume_mod.first_lines(s["request"], 100)
+        for field in ("request", "reply"):
+            s[field] = _project_resume_mod.first_lines(s[field], 600) if s[field] else None
+    cfg = _summaries.load_config()
+    return {**out, "drafts_with": (cfg.get("model") or cfg.get("backend")) if cfg.get("enabled") and cfg.get("backend") else None}
+
+
+@app.get("/projects/resume")
+async def project_resume(project: str):
+    """Where a project was left, from its last conversations, with the user's corrections."""
+    sessions = await _known_sessions()
+    return await _asyncio.to_thread(_resume_payload, canonical_project(project), sessions)
+
+
+@app.post("/projects/resume/items")
+def save_project_item(item: ProjectItemIn):
+    """Add an item, or edit or resolve one. Items read from a log are addressed by `key` until they are first changed."""
+    if not item.text.strip():
+        raise HTTPException(status_code=400, detail="Some text is needed")
+    if not _workbench.save_project_item(canonical_project(item.project), {**item.model_dump(), "text": item.text.strip()}):
+        raise HTTPException(status_code=404, detail="No such item")
+    return {"ok": True}
+
+
+@app.delete("/projects/resume/items/{item_id}")
+def delete_project_item(item_id: int, project: str):
+    if not _workbench.delete_project_item(canonical_project(project), item_id):
+        raise HTTPException(status_code=404, detail="No such item")
+    return {"ok": True}
+
+
+class ProjectIn(BaseModel):
+    project: str = Field(min_length=1, max_length=1000)
+
+
+@app.post("/projects/resume/draft")
+async def draft_project_resume(body: ProjectIn):
+    """Ask the configured summary model to draft the task, open issues and next
+    steps. Only ever runs when the user asks."""
+    cfg = _summaries.load_config()
+    if not (cfg.get("enabled") and cfg.get("backend")):
+        raise HTTPException(status_code=409, detail="AI summaries are off; enable a summarizer backend in settings")
+    sessions = await _known_sessions()
+    return await run_sync(_draft_project_resume, canonical_project(body.project), sessions, cfg, limiter=_SUMMARIZER_LIMITER)
+
+
+def _draft_project_resume(project: str, sessions: List[Dict[str, Any]], cfg: Dict[str, Any]):
+    state = _project_resume(project, sessions)
+    if not state["sessions"]:
+        raise HTTPException(status_code=422, detail="No conversations to draft from")
+    cut = _project_resume_mod.first_lines
+    material = {
+        "conversations_newest_first": [{
+            "agent": s["agent"], "title": s["title"], "last_active": str(s["timestamp"]), "earlier_summary": s["summary"],
+            "last_request": cut(s["request"], 800), "last_reply": cut(s["reply"], 2000) if s["reply"] else None,
+            "last_checks": [{"check": c["checks"], "result": c["state"]} for c in s["commands"] if c["checks"]][-3:],
+        } for s in state["sessions"]],
+        "open_items": [i["text"] for i in state["items"] if not i["resolved_at"] and i["source"] != "draft"][:20],
+    }
+    backend, newest = cfg["backend"], state["sessions"][0]
+    run = _summary_runs.queue(newest["id"], newest["agent"], "project", backend, cfg.get("model"))
+    sm, error = get_summarizer(backend, cfg.get("model"), cfg.get("openai_compat")), None
+    _summary_runs.start(run, backend, cfg.get("model"))
+    try:
+        if not (sm and sm.is_available()):
+            raise SummarizerError(f"summarizer '{backend}' is not available")
+        raw = _summaries.ask_untrusted(sm, _summaries.build_custom_prompt(material, _project_resume_mod.DRAFT_PROMPT))
+        if not raw:
+            raise SummarizerError(f"{backend} produced no output")
+        try:
+            items = _project_resume_mod.parse_draft(raw)
+        except ValueError:
+            raise SummarizerError("The model did not answer in the form that was asked for. Try again, or try another model.")
+        _workbench.replace_draft(project, items, (getattr(sm, "last_response", None) or {}).get("model") or cfg.get("model") or backend)
+    except SummarizerError as e:
+        error = str(e)
+    except BaseException as e:
+        _summary_runs.finish(run, f"the draft stopped unexpectedly: {type(e).__name__}")
+        raise
+    _summary_runs.finish(run, error, getattr(sm, "last_response", None))
+    from summarizers.errors import classify as _classify_err
+    return {"resume": _resume_payload(project, sessions),
+            "error_info": _classify_err(error, backend_name=backend) if error else None}
+
+
 class WorkItemIn(BaseModel):
     title: Optional[str] = Field(default=None, max_length=200)
     note: Optional[str] = Field(default=None, max_length=10_000)
@@ -15838,6 +16010,7 @@ import session_folder as _session_folder
 import summary_runs as _summary_runs
 import tool_activity as _tool_activity
 import workbench as _workbench
+import project_resume as _project_resume_mod
 from summarizers.probe import probe as _probe_summarizer
 
 _SUMMARIZER_LIMITER = CapacityLimiter(1)

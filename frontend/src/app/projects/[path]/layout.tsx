@@ -90,7 +90,7 @@ export default function ProjectShellLayout({ children }: { children: React.React
 
   return (
     <ProjectProvider value={ctxValue}>
-      <div className="px-8 pt-6 max-w-[1600px] mx-auto pb-20">
+      <div className="w-full px-8 pt-6 max-w-[1600px] mx-auto pb-20">
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[12px] text-[var(--tt-fg-dim)] mb-4">
           <Link href="/projects" className="hover:text-[var(--tt-fg)] transition-colors">Projects</Link>
@@ -214,7 +214,7 @@ export default function ProjectShellLayout({ children }: { children: React.React
 
         {/* Sticky tab strip */}
         <div className="sticky top-0 z-20 -mx-8 px-8 py-2 mb-6 bg-[var(--tt-canvas)]/85 backdrop-blur supports-[backdrop-filter]:bg-[var(--tt-canvas)]/60 border-b border-[var(--tt-border)]">
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {TABS.map((t) => {
               const I = t.icon;
               const isActive = t.key === activeKey;

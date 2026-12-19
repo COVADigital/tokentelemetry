@@ -185,7 +185,7 @@ function RunRow({ run: r, isLatest, name, onDone }: { run: SummaryRun; isLatest:
           {name || `Session ${r.session_id.slice(0, 8)}`}
         </Link>
         <div className="mt-0.5 text-[12px] text-[var(--tt-fg-dim)]">
-          {r.kind === "question" ? "A question you asked" : "Summary"}
+          {r.kind === "question" ? "A question you asked" : r.kind === "project" ? "Project draft" : "Summary"}
           {runFacts(r) && <> · {runFacts(r)}</>}
         </div>
         {r.error_info && (

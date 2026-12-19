@@ -179,7 +179,7 @@ export interface SummaryRun {
   id: number;
   session_id: string;
   agent: string | null;
-  kind: "summary" | "question";
+  kind: "summary" | "question" | "project";
   /** interrupted: the app closed before the run finished. */
   status: "queued" | "running" | "completed" | "failed" | "interrupted";
   backend: string | null;

@@ -66,6 +66,24 @@ def connect() -> sqlite3.Connection:
                 session_title TEXT,
                 added_at      TEXT NOT NULL,
                 PRIMARY KEY (item_id, session_id)
+            );
+            CREATE TABLE IF NOT EXISTS project_items (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                project     TEXT NOT NULL,
+                kind        TEXT NOT NULL,          -- task, issue or next
+                key         TEXT,                   -- set when it corrects something read from a log
+                text        TEXT NOT NULL,
+                source      TEXT NOT NULL,
+                edited      INTEGER NOT NULL DEFAULT 0,
+                session_id  TEXT,
+                agent       TEXT,
+                ref         TEXT,
+                recorded_at TEXT,
+                model       TEXT,
+                resolved_at TEXT,
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL,
+                UNIQUE (project, key)
             );"""
         )
         return conn
@@ -147,6 +165,49 @@ def remove_from_work_item(item_id: int, session_id: str) -> bool:
     with closing(connect()) as conn, conn:
         conn.execute("UPDATE work_items SET updated_at=? WHERE id=?", (_now(), item_id))
         return conn.execute("DELETE FROM work_item_sessions WHERE item_id=? AND session_id=?", (item_id, session_id)).rowcount > 0
+
+
+def project_items(project: str) -> List[Dict[str, Any]]:
+    with closing(connect()) as conn:
+        return [{**dict(r), "edited": bool(r["edited"])}
+                for r in conn.execute("SELECT * FROM project_items WHERE project=? ORDER BY id", (project,))]
+
+
+def save_project_item(project: str, item: Dict[str, Any]) -> bool:
+    """Update the item with this ``id``, or add one (over the same ``key`` if
+    there is one). False when the id does not exist."""
+    now = _now()
+    resolved = now if item.get("resolved") else None
+    with closing(connect()) as conn, conn:
+        if item.get("id"):
+            return conn.execute(
+                "UPDATE project_items SET edited=edited OR text<>?, text=?, "
+                "resolved_at=CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(resolved_at,?) END, updated_at=? "
+                "WHERE id=? AND project=?",
+                (item["text"], item["text"], resolved, resolved, now, item["id"], project)).rowcount > 0
+        conn.execute(
+            "INSERT INTO project_items (project, kind, key, text, source, edited, session_id, agent, ref, recorded_at, model, "
+            "resolved_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT (project, key) DO UPDATE SET text=excluded.text, edited=edited OR excluded.edited, "
+            "resolved_at=excluded.resolved_at, updated_at=excluded.updated_at",
+            (project, item["kind"], item.get("key"), item["text"], item["source"], int(bool(item.get("edited"))),
+             item.get("session_id"), item.get("agent"), item.get("ref"), item.get("at"), item.get("model"), resolved, now, now))
+    return True
+
+
+def delete_project_item(project: str, item_id: int) -> bool:
+    with closing(connect()) as conn, conn:
+        return conn.execute("DELETE FROM project_items WHERE id=? AND project=?", (item_id, project)).rowcount > 0
+
+
+def replace_draft(project: str, items: Iterable[Dict[str, Any]], model: str) -> None:
+    """Swap the last draft for a new one, keeping what the user edited or resolved."""
+    now = _now()
+    with closing(connect()) as conn, conn:
+        conn.execute("DELETE FROM project_items WHERE project=? AND source='draft' AND edited=0 AND resolved_at IS NULL", (project,))
+        conn.executemany(
+            "INSERT INTO project_items (project, kind, text, source, model, created_at, updated_at) VALUES (?,?,?,'draft',?,?,?)",
+            [(project, i["kind"], i["text"], model, now, now) for i in items])
 
 
 def with_subagent_sessions(ids: Iterable[str], sessions: Iterable[Dict[str, Any]]) -> Dict[str, str]:

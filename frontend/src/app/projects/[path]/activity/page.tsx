@@ -10,6 +10,7 @@ import {
   Table, THead, TBody, TR, TH, TD,
 } from "@/components/ui";
 import { useProject } from "../_lib/project-context";
+import WhereYouLeftOff from "@/components/projects/WhereYouLeftOff";
 import { ProjectKnowledgeCard } from "@/components/recall/ProjectKnowledgeCard";
 import { useScrollState } from "@/lib/useScrollState";
 import { splitSubagents, subagentSummary } from "@/lib/subagents";
@@ -43,6 +44,7 @@ export default function ActivityTab() {
 
   return (
     <>
+    <WhereYouLeftOff key={decodedPath} project={decodedPath} />
     <ProjectKnowledgeCard project={decodedPath} />
     <Card padding="none">
       <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[var(--tt-border)]">
