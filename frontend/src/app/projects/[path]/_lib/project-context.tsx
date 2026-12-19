@@ -41,7 +41,7 @@ export interface SessionRow {
   has_plan: boolean;
   copilot_source?: string;
   antigravity_source?: string;
-  tokens?: { input: number; output: number; cached: number; total: number };
+  tokens?: { input: number; output: number; cached: number; total: number; delegated_total?: number };
   cost?: number | null;
   usage_missing?: UsageMissing | null;
   /* Delegation & ecosystem telemetry (see DESIGN.md) */

@@ -42,7 +42,7 @@ interface Session {
   timestamp: string;
   display?: string;
   text?: string;
-  tokens?: { input: number; output: number; cached: number; total: number };
+  tokens?: { input: number; output: number; cached: number; total: number; delegated_total?: number };
   cost?: number | null;
   usage_missing?: UsageMissing | null;
   /** Claude subagent/workflow spend folded into the session total (matches analytics). */
@@ -84,7 +84,7 @@ export default function Home() {
   const { data: quotaData } = useQuotas();
   const byModel = analyticsRes.data?.by_model ?? {};
 
-  const totalTokens = sessions.reduce((a, s) => a + (s.tokens?.total ?? 0), 0);
+  const totalTokens = sessions.reduce((a, s) => a + (s.tokens?.total ?? 0) + (s.tokens?.delegated_total ?? 0), 0);
   const totalCost   = sessions.reduce((a, s) => a + (s.cost ?? 0) + (s.delegated_cost ?? 0), 0);
   const usageNote = missingUsageNote(sessions.filter((s) => s.usage_missing).length);
   const projectCount = new Set(sessions.map((s) => s.project)).size;

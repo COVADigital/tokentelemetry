@@ -52,10 +52,10 @@ export default function ProjectShellLayout({ children }: { children: React.React
   }, [allSessions, decodedPath]);
 
   const projectName = projectBasename(decodedPath) || "Unknown Project";
-  const totalTokens = sessions.reduce((sum, s) => sum + (s.tokens?.total ?? 0), 0);
+  const totalTokens = sessions.reduce((sum, s) => sum + (s.tokens?.total ?? 0) + (s.tokens?.delegated_total ?? 0), 0);
   const usageMissing = sessions.filter((s) => s.usage_missing).length;
   const usageNote = missingUsageNote(usageMissing);
-  const directCost = sessions.reduce((sum, s) => sum + (s.cost ?? 0), 0);
+  const totalCost = sessions.reduce((sum, s) => sum + (s.cost ?? 0) + (s.delegated_cost ?? 0), 0);
   const subagents = (project?.configured_subagent_count ?? 0) + (project?.subagent_count ?? 0);
   const plansCount = project?.plans?.length ?? 0;
   const artifactsCount = project?.artifacts?.length ?? 0;
@@ -183,7 +183,7 @@ export default function ProjectShellLayout({ children }: { children: React.React
                     {sessions.length} sessions · {formatTokens(totalTokens)} tok
                   </div>
                 </div>
-                <span className="text-[11px] tabular text-amber-300 font-semibold shrink-0">{formatCost(directCost)}</span>
+                <span className="text-[11px] tabular text-amber-300 font-semibold shrink-0">{formatCost(totalCost)}</span>
               </div>
               {project.worktrees.map((w) => (
                 <Link

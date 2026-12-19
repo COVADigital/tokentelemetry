@@ -346,6 +346,13 @@ def upsert_sessions(rows: Sequence[Dict[str, Any]],
                     ),
                 )
                 written += 1
+            # The second file of a Codex thread used to be stored as a session of
+            # its own, "<end of the thread id>_<part id>". The thread counts it now.
+            con.executemany(
+                "DELETE FROM sessions WHERE agent='codex' AND id >= ? AND id < ?",
+                [(r["id"][-12:] + "_", r["id"][-12:] + "`") for r in valid   # "`" follows "_"
+                 if r["agent"] == "codex" and not r.get("stub")],
+            )
             con.commit()
         finally:
             con.close()
@@ -448,6 +455,10 @@ def _rehydrate(r: sqlite3.Row) -> Dict[str, Any]:
                     out[k] = eco[k]
         except (ValueError, TypeError):
             pass
+    tok = out["tokens"]
+    parts = tok["delegated_input"] + tok["delegated_output"] + tok["delegated_cached"]
+    if parts:
+        tok["delegated_total"] = (out.get("delegation") or {}).get("delegated_total") or parts
     return out
 
 

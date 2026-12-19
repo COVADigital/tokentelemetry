@@ -7060,6 +7060,29 @@ _DELEGATION_CAPABLE_AGENTS = {"claude", "cursor", "opencode", "hermes",
                               "qoder-cn"}
 
 
+def _codex_rollout_sid(path: Path) -> Optional[str]:
+    """Thread id from a rollout file name. Codex can carry a thread on in a
+    second file, rollout-<time>-<thread id>_<part id>.jsonl."""
+    parts = path.name.split(".jsonl")[0].split("_")[0].split("-")
+    return "-".join(parts[-5:]) if len(parts) >= 6 else None
+
+
+def _codex_rollout_files(session_id: str = "") -> List[Path]:
+    """Rollout files of one thread (or of all), oldest first. Codex compresses
+    them in the background, so parts of one thread can differ in format, and a
+    stale .zst twin can sit beside the live .jsonl, which wins."""
+    name = f"rollout-*{session_id}*.jsonl" if session_id else "rollout-*.jsonl"
+    files = list((CODEX_DIR / "sessions").rglob(name))
+    if _zstd_rollouts_supported():
+        files += (CODEX_DIR / "sessions").rglob(name + ".zst")
+    unique: Dict[str, Path] = {}
+    for f in files:
+        stem = f.name.split(".jsonl")[0]
+        if not session_id or stem.split("_")[0].endswith(f"-{session_id}"):
+            unique.setdefault(stem, f)
+    return [unique[k] for k in sorted(unique)]
+
+
 def _codex_thread_spawn(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """source.subagent.thread_spawn from a Codex session_meta payload, if any.
     Built-in subagents record a bare name instead ({"subagent": "review"})."""
@@ -8031,6 +8054,8 @@ _CODEX_CACHE_FIELDS = (
     "text", "tokens_by_day", "tool_counts", "_skill_counts",
     "parent_session_id", "subagent_info", "_raw_cwd", "published_artifacts", "usage_missing",
 )
+# Written into each cache entry; change it when the way usage is counted changes.
+_CODEX_USAGE_RULE = "per-reply records"
 
 
 def _codex_usage_parts(u: Dict[str, Any]) -> Tuple[int, int, int]:
@@ -8062,6 +8087,7 @@ def _codex_cache_payload(sess: Dict[str, Any]) -> Dict[str, Any]:
     loop in `_scan_sessions_sync` derives those from the raw counts for
     every session regardless of cache hit/miss."""
     payload = {k: sess[k] for k in _CODEX_CACHE_FIELDS if k in sess}
+    payload["usage_rule"] = _CODEX_USAGE_RULE
     payload["timestamp"] = sess["timestamp"].isoformat() if isinstance(sess.get("timestamp"), datetime) else sess.get("timestamp")
     payload["plans"] = [
         {**p, "timestamp": p["timestamp"].isoformat() if isinstance(p.get("timestamp"), datetime) else p.get("timestamp")}
@@ -8613,38 +8639,22 @@ def _scan_sessions_sync():
                     if source_mtime is not None:
                         scan_cache.write_cache("claude", sid, source_mtime, _claude_cache_payload(sess))
                     sess["stub"] = False
+        for s in claude_sessions.values():
+            # Subagent usage that is in no session of its own, so totals must add it.
+            delegated = (s.get("delegation") or {}).get("delegated_total")
+            if delegated:
+                s["tokens"]["delegated_total"] = delegated
         sessions.extend(claude_sessions.values())
     # 2. Codex
     codex_index = CODEX_DIR / "session_index.jsonl"
     if codex_index.exists() or (CODEX_DIR / "sessions").is_dir():
         codex_sessions = {}
-        # Pre-index Codex rollout files. Newer Codex writes them zstd-compressed
-        # (rollout-*.jsonl.zst); index those only when the optional zstandard dep
-        # is importable — the same silent-skip convention as DSH.
         codex_file_map = {}
         try:
-            rollout_files = list((CODEX_DIR / "sessions").rglob("rollout-*.jsonl"))
-            if _zstd_rollouts_supported():
-                rollout_files += list((CODEX_DIR / "sessions").rglob("rollout-*.jsonl.zst"))
-            seen_stems = set()
-            for f in rollout_files:
-                # f.stem only strips the last suffix — drop ".jsonl" too so the
-                # trailing uuid parses identically for .jsonl and .jsonl.zst.
-                stem = f.stem
-                if stem.endswith(".jsonl"):
-                    stem = stem[:-len(".jsonl")]
-                # Codex compresses rollouts in the background and can leave a
-                # stale .zst twin beside the live .jsonl — index each rollout
-                # once (.jsonl files are listed first, so they win the twin).
-                if stem in seen_stems:
-                    continue
-                seen_stems.add(stem)
-                parts = stem.split("-")
-                if len(parts) >= 6:
-                    sid = "-".join(parts[-5:])
-                    if sid not in codex_file_map:
-                        codex_file_map[sid] = []
-                    codex_file_map[sid].append(f)
+            for f in _codex_rollout_files():
+                sid = _codex_rollout_sid(f)
+                if sid:
+                    codex_file_map.setdefault(sid, []).append(f)
         except Exception: pass
 
         try:
@@ -8675,15 +8685,13 @@ def _scan_sessions_sync():
 
         for sid, sess in sorted(codex_sessions.items(), key=lambda kv: kv[1]["timestamp"], reverse=True):
             rollout_files = codex_file_map.get(sid, [])
-            rollout_files.sort(key=lambda f: f.name)
             try:
                 source_mtime = max(f.stat().st_mtime for f in rollout_files) if rollout_files else None
             except OSError:
                 source_mtime = None
 
             cached = scan_cache.read_cache("codex", sid, source_mtime) if source_mtime is not None else None
-            # Entries written before `usage_missing` existed lack the key: reparse those.
-            if cached is not None and "usage_missing" in cached:
+            if cached is not None and cached.get("usage_rule") == _CODEX_USAGE_RULE:
                 _apply_codex_cache_hit(sess, cached)
                 sess["project"] = apply_alias(sess.get("_raw_cwd", "unknown"))
                 sess["stub"] = False
@@ -8693,13 +8701,18 @@ def _scan_sessions_sync():
             # sum of the increases between snapshots, not its largest snapshot.
             # Summing increases also survives the counter occasionally dropping
             # mid-file, and repeated identical snapshots add nothing.
+            # Newer Codex also logs one token_usage_record per reply, just before
+            # the snapshot that includes it. Those win: the running total leaves
+            # out the reply that compacts a long chat, and a fork can open with a
+            # whole series of its parent's snapshots.
             usage_prev: Optional[Tuple[int, int, int]] = None
             usage_acc = [0, 0, 0]          # gross input, cached input, output
             day_acc: Dict[str, List[int]] = {}
             forked = False                 # rollout forked from another thread
             saw_response_item = False
             model_replied = False          # the model produced something, so tokens were used
-            record_days: Dict[str, List[int]] = {}  # per-response token_usage_record, by day
+            records_seen = False           # this thread has per-reply records
+            record_pending = False         # one arrived since the last snapshot
             codex_site_calls: Dict[str, Dict[str, str]] = {}
             codex_site_meta: Dict[str, str] = {}
             published_sites: Dict[str, Dict[str, Any]] = {}
@@ -8751,12 +8764,19 @@ def _scan_sessions_sync():
                             if data.get("type") == "token_usage_record":
                                 _rec = data.get("payload") or {}
                                 if _rec.get("thread_id") == sid:
+                                    if forked and not records_seen:
+                                        # Everything before a fork's first reply was copied from its parent.
+                                        # shortcut: also drops the early turns of a fork begun on a Codex
+                                        # without these records; tell them apart by time if that turns up.
+                                        usage_acc, day_acc = [0, 0, 0], {}
+                                    records_seen = record_pending = True
                                     try:
                                         _day = _aware(datetime.fromisoformat(str(data.get("timestamp")).replace('Z', '+00:00'))).strftime("%Y-%m-%d")
                                     except ValueError:
                                         _day = sess["timestamp"].strftime("%Y-%m-%d")
-                                    _bucket = record_days.setdefault(_day, [0, 0, 0])
+                                    _bucket = day_acc.setdefault(_day, [0, 0, 0])
                                     for k, v in enumerate(_codex_usage_parts(_rec.get("usage") or {})):
+                                        usage_acc[k] += v
                                         _bucket[k] += v
                             if data.get("type") == "session_meta":
                                 if data["payload"].get("forked_from_id"):
@@ -8846,23 +8866,15 @@ def _scan_sessions_sync():
                                                 usage_prev = inherited
                                     delta = [max(0, c - p) for c, p in zip(cur, usage_prev)]
                                     usage_prev = cur
+                                    if record_pending:
+                                        record_pending = False
+                                        delta = [0, 0, 0]
                                     for k in range(3):
                                         usage_acc[k] += delta[k]
                                     if event_day:
                                         bucket = day_acc.setdefault(event_day, [0, 0, 0])
                                         for k in range(3):
                                             bucket[k] += delta[k]
-
-                                    sess["tokens"]["input"]  = max(0, usage_acc[0] - usage_acc[1])
-                                    sess["tokens"]["cached"] = usage_acc[1]
-                                    sess["tokens"]["output"] = usage_acc[2]
-                                    sess["tokens"]["total"]  = sess["tokens"]["input"] + sess["tokens"]["cached"] + sess["tokens"]["output"]
-                                    # Codex/OpenAI usage has no cache-write field (only cached read); nothing to pass.
-                                    # _provider comes from the rollout's session_meta (model_provider).
-                                    # Without it the lookup can't reach PRICING_BY_PROVIDER, so a Codex
-                                    # session routed to a non-OpenAI provider was priced off the flat
-                                    # table — or by _default when the model id was unknown there.
-                                    sess["cost"] = calculate_cost(sess.get("model"), sess["tokens"]["input"], sess["tokens"]["output"], sess["tokens"]["cached"], provider=sess.get("_provider"), at=sess["timestamp"])
                             if data.get("type") == "response_item":
                                 response = data.get("payload") or {}
                                 response_type = response.get("type")
@@ -8930,13 +8942,15 @@ def _scan_sessions_sync():
                 sess["published_artifacts"] = sorted(
                     published_sites.values(), key=lambda a: str(a.get("timestamp") or ""), reverse=True)
 
-            # An interrupted turn can end before Codex writes its running total; the
-            # per-response records still hold what was used.
-            if not sess["tokens"]["total"] and record_days:
-                day_acc = record_days
-                gross, cached_in, out = (sum(b[k] for b in day_acc.values()) for k in range(3))
+            if usage_prev is not None or records_seen:
+                gross, cached_in, out = usage_acc
                 net = max(0, gross - cached_in)
                 sess["tokens"].update(input=net, cached=cached_in, output=out, total=net + cached_in + out)
+                # Codex/OpenAI usage has no cache-write field (only cached read); nothing to pass.
+                # _provider comes from the rollout's session_meta (model_provider).
+                # Without it the lookup can't reach PRICING_BY_PROVIDER, so a Codex
+                # session routed to a non-OpenAI provider was priced off the flat
+                # table — or by _default when the model id was unknown there.
                 sess["cost"] = calculate_cost(sess.get("model"), net, out, cached_in, provider=sess.get("_provider"), at=sess["timestamp"])
             # The model replied but no usage was logged (imported threads, for one,
             # only carry an estimated context size in `total_tokens`). That is
@@ -10141,11 +10155,11 @@ def _archive_opted_in_transcripts(data: List[Dict[str, Any]]) -> None:
         agent, sid = s.get("agent"), s.get("id")
         if not agent or not sid or not archive_enabled(agent):
             continue
-        path = _resolve_transcript_path(agent, sid)
-        if not path:
+        paths = _codex_rollout_files(sid) if agent == "codex" else [_resolve_transcript_path(agent, sid)]
+        if not paths or not paths[0]:
             continue
         try:
-            mtime = path.stat().st_mtime
+            mtime = max(p.stat().st_mtime for p in paths)
         except OSError:
             continue
         if meta is None:
@@ -10157,8 +10171,11 @@ def _archive_opted_in_transcripts(data: List[Dict[str, Any]]) -> None:
         if not _archive_due(now, mtime, archived_at):
             continue
         try:
-            with _open_maybe_zst(path) as fh:
-                text = fh.read()
+            parts = []
+            for p in paths:
+                with _open_maybe_zst(p) as fh:
+                    parts.append(fh.read())
+            text = "\n".join(parts)
         except Exception:
             continue
         if text:
@@ -10593,11 +10610,9 @@ def _load_session_detail(session_id: str, agent: str, *, raw: bool = False):
         if not files: return {"error": "Not found"}
         return _parse_session_jsonl_cached(files[0])
     elif agent == "codex":
-        files = list(CODEX_DIR.glob(f"sessions/**/rollout-*{session_id}*.jsonl"))
-        if not files and _zstd_rollouts_supported():
-            files = list(CODEX_DIR.glob(f"sessions/**/rollout-*{session_id}*.jsonl.zst"))
+        files = _codex_rollout_files(session_id)
         if not files: return {"error": "Not found"}
-        parsed = _parse_session_jsonl_cached(files[0])
+        parsed = [event for f in files for event in _parse_session_jsonl_cached(f)]
         return parsed if raw else _canonicalize_codex_trace(parsed)
     elif agent == "grok":
         # Grok Build dialogue. chat_history.jsonl is the canonical conversation in
@@ -11872,9 +11887,7 @@ async def session_delegation(session_id: str, agent: str):
                 spawn = {}
             return p, spawn
 
-        own = list(CODEX_DIR.glob(f"sessions/**/rollout-*{session_id}*.jsonl"))
-        if not own and _zstd_rollouts_supported():
-            own = list(CODEX_DIR.glob(f"sessions/**/rollout-*{session_id}*.jsonl.zst"))
+        own = _codex_rollout_files(session_id)
         if not own:
             return {"error": "Not found"}
         payload, spawn = _spawn_meta(own[0])
@@ -11887,11 +11900,8 @@ async def session_delegation(session_id: str, agent: str):
                     "depth": spawn.get("depth")}
         children = []
         try:
-            child_files = list((CODEX_DIR / "sessions").rglob("rollout-*.jsonl"))
-            if _zstd_rollouts_supported():
-                child_files += list((CODEX_DIR / "sessions").rglob("rollout-*.jsonl.zst"))
             seen_children = set()
-            for f in child_files:
+            for f in _codex_rollout_files():
                 if session_id in f.name:
                     continue
                 p, sp = _spawn_meta(f)
@@ -11900,11 +11910,8 @@ async def session_delegation(session_id: str, agent: str):
                 pid = sp.get("parent_thread_id") or (p or {}).get("forked_from_id")
                 if pid != session_id:
                     continue
-                stem = f.stem[:-len(".jsonl")] if f.stem.endswith(".jsonl") else f.stem
-                parts = stem.split("-")
-                child_id = "-".join(parts[-5:]) if len(parts) >= 6 else stem
-                # A .jsonl/.zst twin or a second rollout of the same child
-                # must not link it twice.
+                child_id = _codex_rollout_sid(f) or f.stem
+                # A second rollout of the same child must not link it twice.
                 if child_id in seen_children:
                     continue
                 seen_children.add(child_id)
@@ -12068,7 +12075,7 @@ async def get_projects(include_hidden: bool = False):
         if s.get("has_plan"): projects[proj]["plan_count"] += 1
         projects[proj]["subagent_count"] += len(s.get("subagents", []))
         st = s.get("tokens", {})
-        for k in ["input", "output", "cached", "total"]: projects[proj]["tokens"][k] += st.get(k, 0)
+        for k in ["input", "output", "cached", "total"]: projects[proj]["tokens"][k] += st.get(k, 0) + st.get(f"delegated_{k}", 0)
         # `cost` is None for an unpriced session (the key EXISTS, so a dict
         # default never fires). An unpriced session contributes 0 to a SUM
         # while still rendering individually as "not captured".
@@ -14588,7 +14595,8 @@ async def get_analytics(
         d_output = st.get("delegated_output", 0) or 0
         d_cached = st.get("delegated_cached", 0) or 0
         d_cache_reads = st.get("delegated_cache_reads", 0) or 0
-        d_total = d_input + d_output + d_cached
+        # Not the sum of the three above: like a session's own total, it includes cache writes.
+        d_total = st.get("delegated_total") or (d_input + d_output + d_cached)
         # Local insights — energy, cloud savings, CO2 — only for local sessions.
         energy = savings = co2 = 0.0
         if is_local_session(model_name=s.get("model"), endpoint=s.get("endpoint"),

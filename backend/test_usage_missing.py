@@ -69,11 +69,11 @@ def test_interrupted_turn_uses_its_own_response_records(scan_env):
     assert s["tokens_by_day"]["2026-07-20"]["total"] == 105
 
 
-def test_cache_entry_from_before_the_field_is_reparsed(scan_env):
+def test_cache_entry_counted_the_old_way_is_reparsed(scan_env):
     _scan(scan_env, META, REPLY)
     path = scan_cache.cache_path("codex", SID)
     entry = json.loads(path.read_text(encoding="utf-8"))
-    del entry["usage_missing"]
+    del entry["usage_missing"], entry["usage_rule"]
     path.write_text(json.dumps(entry), encoding="utf-8")
     s = next(s for s in main._scan_sessions_sync() if s["agent"] == "codex")
     assert s["usage_missing"] == "not_recorded"
