@@ -12088,10 +12088,14 @@ def _file_log(session_id: str, agent: str) -> Dict[str, List[Dict[str, Any]]]:
 
 def _project_file_logs(project: str, sessions: List[Dict[str, Any]], limit: int) -> Dict[str, Any]:
     """Logs of the newest sessions started in the project or a folder inside it,
+    then of the newest started in a folder above it, whose work may be elsewhere,
     and a count of everything that could not be looked at."""
     project = canonical_project(project)
     mine = [s for s in sessions if s.get("project") == project or str(s.get("project") or "").startswith(project.rstrip("/") + "/")]
-    if not project or not mine:
+    above = [s for s in sessions if project and s.get("project") and s["project"] != project
+             and project.startswith(s["project"].rstrip("/") + "/")
+             and s["agent"] in _tool_activity.SUPPORTED and s.get("usage_missing") != "transcript_gone"]
+    if not project or not (mine or above):
         raise HTTPException(status_code=404, detail="No sessions in that project")
     readable: List[Dict[str, Any]] = []
     other: Dict[str, int] = {}
@@ -12103,16 +12107,18 @@ def _project_file_logs(project: str, sessions: List[Dict[str, Any]], limit: int)
             other[s["agent"]] = other.get(s["agent"], 0) + 1
         else:
             readable.append(s)
-    readable.sort(key=lambda s: str(s.get("timestamp") or ""), reverse=True)
+    for some in (readable, above):
+        some.sort(key=lambda s: str(s.get("timestamp") or ""), reverse=True)
     logs, unreadable = [], 0
-    for s in readable[:limit]:
+    for s in readable[:limit] + above[:limit]:
         try:
             logs.append((s, _file_log(s["id"], s["agent"])))
         except Exception:
             _log.warning("could not read a session for file activity", exc_info=True)
             unreadable += 1
-    return {"logs": logs, "coverage": {"checked": len(logs), "total": len(readable), "unreadable": unreadable,
-                                       "log_gone": gone, "other_agents": other}}
+    return {"logs": logs, "above": {s["id"] for s in above},
+            "coverage": {"checked": len(logs), "total": len(readable) + len(above), "unreadable": unreadable,
+                         "log_gone": gone, "other_agents": other}}
 
 
 @app.get("/projects/files")
@@ -12141,7 +12147,8 @@ async def project_file_activity(project: str, path: str = Query(min_length=1, ma
         rows = []
         for s, log in found["logs"]:
             items = _file_activity.for_file(log, target)
-            if items:
+            # From above, a command with only the same file name is most likely about another project.
+            if items and (s["id"] not in found["above"] or any(i["link"] != "same_name" for i in items)):
                 rows.append({"id": s["id"], "agent": s["agent"], "title": s.get("display") or s.get("text"),
                              "timestamp": s.get("timestamp"), "parent_session_id": s.get("parent_session_id"),
                              "items": items[-_file_activity.MAX_ROWS:], "item_count": len(items)})

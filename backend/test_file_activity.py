@@ -110,3 +110,27 @@ def test_the_endpoint_refuses_other_places_and_says_what_it_could_not_read(monke
         with pytest.raises(HTTPException) as refused:
             asyncio.run(main.project_file_activity(project_path, path, 40))
         assert refused.value.status_code == status
+
+
+def test_work_from_a_folder_above_counts_when_it_names_the_file(monkeypatch):
+    sessions = [{"id": "own", "agent": "claude", "project": "C:/Users/dev/Documents/my-shop", "timestamp": "2026-01-01"},
+                {"id": "above", "agent": "claude", "project": "C:/Users/dev/Documents", "timestamp": "2026-01-02"},
+                {"id": "maybe", "agent": "claude", "project": "C:/", "timestamp": "2026-01-03"},
+                {"id": "beside", "agent": "claude", "project": "C:/Users/dev/Doc", "timestamp": "2026-01-04"}]
+
+    async def known():
+        return sessions
+
+    def log(session_id, _agent):
+        if session_id == "maybe":  # only a file of the same name
+            return fa.collect([use("m1", "Bash", "01", command="cat src/cart.ts") | {"cwd": "C:/other"}, result("m1", "01")])
+        return fa.collect([use("e1", "Edit", "01", file_path=ROOT + r"\src\cart.ts"), result("e1", "01")])
+
+    monkeypatch.setattr(main, "_known_sessions", known)
+    monkeypatch.setattr(main, "_file_log", log)
+    got = asyncio.run(main.project_file_activity(ROOT, "src/cart.ts", 40))
+    assert [s["id"] for s in got["sessions"]] == ["own", "above"]
+    assert got["coverage"]["checked"] == got["coverage"]["total"] == 3
+    assert asyncio.run(main.project_files(ROOT, 40))["files"][0]["sessions"] == 2
+    sessions.pop(0)  # nobody started in the project itself
+    assert [s["id"] for s in asyncio.run(main.project_file_activity(ROOT, "src/cart.ts", 40))["sessions"]] == ["above"]
