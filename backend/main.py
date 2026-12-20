@@ -25,6 +25,7 @@ from harness_config import (
     load_preferences, save_preferences,
 )
 import notifications as notif
+import opencode_db
 from tt_paths import canonical_project, data_dir
 from file_access import is_instruction_file, is_plain_id, rule as _file_rule, servable_file
 from quotas import (
@@ -787,7 +788,7 @@ def _opencode_db_for_session(session_id: str) -> Optional[Path]:
     """
     for db in _opencode_dbs():
         try:
-            conn = sqlite3.connect(_sqlite_ro_uri(db), uri=True, timeout=1.0)
+            conn = opencode_db.connect(_sqlite_ro_uri(db))
             try:
                 if conn.execute("SELECT 1 FROM session WHERE id=?",
                                 (session_id,)).fetchone():
@@ -9739,8 +9740,7 @@ def _scan_sessions_sync():
             # live TUI's DB. It's a WAL database, so a read can still time out if
             # OpenCode is mid-write — that lands in the outer except, which now
             # logs instead of silently dropping the whole agent.
-            uri = _sqlite_ro_uri(_oc_db)
-            conn = sqlite3.connect(uri, uri=True, timeout=1.0)
+            conn = opencode_db.connect(_sqlite_ro_uri(_oc_db))
             conn.row_factory = sqlite3.Row
             try:
                 # OpenCode's schema drifts across versions (tables get added and
@@ -9767,6 +9767,9 @@ def _scan_sessions_sync():
                 # annotation-only — never re-summed (count-once invariant).
                 _has_parent = "parent_id" in _sess_cols
                 _parent_sel = ", parent_id" if _has_parent else ""
+                _has_totals = "usage_totals" in _sess_cols
+                if _has_totals:
+                    _parent_sel += ", usage_totals"
                 oc_by_id: Dict[str, Dict[str, Any]] = {}
                 oc_parent_of: Dict[str, str] = {}
                 rows = conn.execute(f"SELECT id, directory, title, time_created, time_updated{_parent_sel} FROM session").fetchall()
@@ -9858,6 +9861,10 @@ def _scan_sessions_sync():
                             tokens["cached"] = max(tokens["cached"], cache.get("read", 0) or 0)
                             # cache writes ARE billed per event → cumulative; priced at 1.25x input.
                             tokens["cache_creation"] = tokens.get("cache_creation", 0) + cache_write
+                    if _has_totals and srow["usage_totals"]:
+                        # OpenCode 2 keeps the sums itself: with the title and compaction requests,
+                        # without the messages a fork copied from its parent.
+                        tokens.update(json.loads(srow["usage_totals"]))
                     tokens["total"] = tokens["input"] + tokens["output"] + tokens["cached"]
                     tokens["cost"] = calculate_cost(model, tokens["input"], tokens["output"], tokens["cached"], cache_creation_tokens=tokens.get("cache_creation", 0), provider=provider_id, at=ts)
                     project_path = srow["directory"] or "unknown"
@@ -11425,8 +11432,7 @@ def _load_session_detail(session_id: str, agent: str, *, raw: bool = False):
     elif agent == "opencode":
         _oc_db = _opencode_db_for_session(session_id)
         if _oc_db is None: return {"error": "Not found"}
-        uri = _sqlite_ro_uri(_oc_db)
-        conn = sqlite3.connect(uri, uri=True, timeout=1.0)
+        conn = opencode_db.connect(_sqlite_ro_uri(_oc_db))
         conn.row_factory = sqlite3.Row
         try:
             srow = conn.execute("SELECT id FROM session WHERE id=?", (session_id,)).fetchone()
@@ -12620,7 +12626,7 @@ async def session_delegation(session_id: str, agent: str):
         if _oc_db is None:
             return {"error": "Not found"}
         try:
-            conn = sqlite3.connect(_sqlite_ro_uri(_oc_db), uri=True, timeout=1.0)
+            conn = opencode_db.connect(_sqlite_ro_uri(_oc_db))
             try:
                 cols = {r[1] for r in conn.execute("PRAGMA table_info(session)")}
                 if "parent_id" not in cols:
