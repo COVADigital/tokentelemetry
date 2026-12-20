@@ -16,7 +16,9 @@ import tool_activity
 _CHANGES = {"edit", "multiedit", "write", "notebookedit", "str_replace", "create_file", "write_file", "replace", "search_replace"}
 _READS = {"read", "read_file"}
 _KEYS = ("file_path", "notebook_path", "path", "filename", "file", "target_file")
-_PATCHED = re.compile(r"\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+?)(?=\\n|\r|\n|$)")
+_PATCHED = re.compile(r"\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+)")
+# Inside a script or JSON, line ends and backslashes are written out, so the "\\n" in "C:\\\\new" is not a line end.
+_QUOTED = re.compile(r"\*\*\* (?:Add|Update|Delete) File: ((?:\\[^nr\r\n]|[^\\\r\n])+)")
 _WORD = re.compile(r"[^\s\"'`<>|;,()=*?]+")
 
 MAX_ROWS = 400
@@ -32,6 +34,12 @@ def normal(path: str, cwd: Optional[str] = None) -> str:
     if cwd and not re.match(r"[A-Za-z]:/|/|~", path):
         path = posixpath.join(normal(cwd), path)
     return posixpath.normpath(path) if path else ""
+
+
+def _patched(text: str) -> List[str]:
+    quoted = re.search(r"\*\*\* Begin Patch\\[nr]", text)
+    found = (_QUOTED if quoted else _PATCHED).findall(text)
+    return [re.sub(r"\\\\", r"\\", path).strip() if quoted or re.match(r"[A-Za-z]:\\\\", path) else path.strip() for path in found]
 
 
 def _same(path: str) -> str:
@@ -69,8 +77,8 @@ def collect(events: List[Dict[str, Any]], subagent: Optional[str] = None) -> Dic
         if call["codex"]:
             if not patched and not ran and "*** Begin Patch" in str(call["input"]):
                 # Older logs: the patch is there, but not whether it was applied.
-                for path in dict.fromkeys(_PATCHED.findall(str(call["input"]))):
-                    add(call, path.replace("\\\\", "\\"), "changed", "no_result")
+                for path in dict.fromkeys(_patched(str(call["input"]))):
+                    add(call, path, "changed", "no_result")
             continue
         tool, args = call["tool"].lower(), tool_activity._args(call["input"])
         action = "changed" if tool in _CHANGES else "read" if tool in _READS else None

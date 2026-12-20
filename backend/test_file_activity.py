@@ -1,5 +1,6 @@
 """Per-file activity: what counts as this file, and which links stay uncertain."""
 import asyncio
+import json
 
 import pytest
 from fastapi import HTTPException
@@ -134,3 +135,12 @@ def test_work_from_a_folder_above_counts_when_it_names_the_file(monkeypatch):
     assert asyncio.run(main.project_files(ROOT, 40))["files"][0]["sessions"] == 2
     sessions.pop(0)  # nobody started in the project itself
     assert [s["id"] for s in asyncio.run(main.project_file_activity(ROOT, "src/cart.ts", 40))["sessions"]] == ["above"]
+
+
+def test_a_windows_path_in_a_codex_patch_is_not_cut_at_a_folder_starting_with_n():
+    path = r"C:\Users\dev\new\next.md"
+    plain = f"*** Begin Patch\n*** Update File: {path}\n@@\n-a\n+b\n*** End Patch"
+    script = f"const patch = {json.dumps(plain)}; await tools.apply_patch(patch);"
+    for text in (plain, script, json.dumps({"command": ["apply_patch", plain]})):
+        assert fa._patched(text) == [path]
+    assert fa._patched("*** Begin Patch\r\n*** Add File: src/a.ts\r\n+x\r\n*** Delete File: src/b.ts\r\n") == ["src/a.ts", "src/b.ts"]
