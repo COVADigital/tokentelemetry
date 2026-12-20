@@ -281,7 +281,7 @@ export default function AnalyticsPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-[10px] uppercase tracking-[0.16em] text-[var(--tt-fg-dim)]">Custom</span>
           <input
             type="date" value={customFrom}
@@ -398,13 +398,13 @@ export default function AnalyticsPage() {
       {/* Daily consumption + agent share */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2" padding="lg">
-          <CardHeader>
+          <CardHeader className="flex-wrap">
             <CardTitle><TrendingUp size={14} className="text-[var(--tt-brand)]" /> Token consumption (daily)</CardTitle>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <span className="text-[10px] tabular text-[var(--tt-fg-dim)] tracking-[0.1em]">
                 {compact(rangeTotals.total)} tokens · ${rangeTotals.cost.toFixed(2)}
               </span>
-              <div className="flex gap-0.5 bg-[var(--tt-sunken)] border border-[var(--tt-border)] rounded-[var(--tt-radius)] p-0.5">
+              <div className="flex flex-wrap gap-0.5 bg-[var(--tt-sunken)] border border-[var(--tt-border)] rounded-[var(--tt-radius)] p-0.5">
                 {PRESETS.map(r => (
                   <button
                     key={r.key}

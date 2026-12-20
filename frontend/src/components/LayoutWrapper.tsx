@@ -68,8 +68,10 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
           <div aria-hidden className="pointer-events-none absolute inset-0 tt-canvas-glow" />
           <div aria-hidden className="pointer-events-none absolute inset-0 tt-grid opacity-40" />
           {/* Column with a full-height floor, so a page can fill exactly what the
-              banner leaves (flex-1 basis-0) instead of h-screen plus the banner. */}
-          <div className="relative z-10 flex min-h-full flex-col">
+              banner leaves (flex-1 basis-0) instead of h-screen plus the banner.
+              Pages center with mx-auto, which turns off stretching: w-full keeps a wide
+              table from pushing the whole page past a phone's edge. */}
+          <div className="relative z-10 flex min-h-full flex-col *:w-full">
             <PrivacyBanner />
             <WhatsNewBanner />
             <NotificationToaster />

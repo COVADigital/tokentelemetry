@@ -28,7 +28,7 @@ export function PageHeader({ backHref, eyebrow, title, description, icon, action
           </Link>
         )}
         {icon && (
-          <div className="mt-1 flex h-10 w-10 items-center justify-center rounded-[var(--tt-radius)] tt-tint-2 border border-[var(--tt-border)] text-[var(--tt-brand)]">
+          <div className="mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--tt-radius)] tt-tint-2 border border-[var(--tt-border)] text-[var(--tt-brand)]">
             {icon}
           </div>
         )}

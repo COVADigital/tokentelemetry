@@ -68,7 +68,7 @@ export function BackendPicker({
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-2">
+      <div className="grid grid-cols-1 gap-2">
         {backends.map((b) => {
           const meta = getAgent(b.name);
           const active = selected === b.name;

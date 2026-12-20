@@ -131,7 +131,7 @@ export default function ProjectsPage() {
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[260px]">
+        <div className="relative flex-1 min-w-[min(260px,100%)]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--tt-fg-dim)] pointer-events-none" />
           <input
             type="text"
