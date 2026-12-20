@@ -15191,12 +15191,36 @@ def _notif_ids(payload: Any) -> Optional[List[int]]:
     return None
 
 
+# Shorter than this and the user is probably answering it right now.
+_WAITING_SECONDS = 30
+
+
+async def _emit_waiting_notifications() -> None:
+    """One notification for each open Claude session that waits for an answer, gone once it
+    has one. Codex keeps no record of waiting, so it is never claimed."""
+    waiting = {}
+    for s in (await running_now())["sessions"]:
+        if s["status"] in ("approval", "waiting") and (s["seconds"] or 0) >= _WAITING_SECONDS:
+            waiting[f"waiting:{s['id']}:{s['since']}"] = s
+    notif.drop_over("agent_waiting", list(waiting))
+    for key, s in waiting.items():
+        notif.emit(
+            kind="agent_waiting",
+            dedup_key=key,
+            title="Claude needs your approval" if s["status"] == "approval" else "Claude is waiting for your answer",
+            severity="warn",
+            body=" · ".join(t for t in (s["title"], (s["project"] or "").rsplit("/", 1)[-1]) if t) or None,
+            href=f"/sessions/{quote(s['id'], safe='')}?agent=claude" if s["has_page"] else None,
+        )
+
+
 @app.get("/notifications")
 async def get_notifications():
     """Live (non-cleared) notifications, newest first, plus unread_count and
     the to_toast subset the frontend surfaces once."""
-    # Refresh budget-derived notifications before reading the store.
+    # Refresh derived notifications before reading the store.
     await _budget_statuses()
+    await _emit_waiting_notifications()
     return notif.list_live()
 
 

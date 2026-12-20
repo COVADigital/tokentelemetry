@@ -75,6 +75,6 @@ def claude_sessions(claude_dir: Path, now: Optional[float] = None) -> Tuple[List
         found.append({
             "id": sid, "agent": "claude", "cwd": cwd, "name": d.get("name"), "status": status,
             "seconds": max(0, int(now - since / 1000)) if isinstance(since, (int, float)) else None,
-            "background": d.get("kind", "interactive") != "interactive",
+            "since": since, "background": d.get("kind", "interactive") != "interactive",
         })
     return found, unreadable

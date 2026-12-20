@@ -44,7 +44,7 @@ def test_an_open_session(home):
     out = running()
     assert out["checked"] and out["unreadable"] == 0
     (s,) = out["sessions"]
-    assert 64 <= s.pop("seconds") <= 70
+    assert 64 <= s.pop("seconds") <= 70 and s.pop("since")
     assert s == {"id": "known", "agent": "claude", "status": "busy", "background": False,
                  "title": "First request", "project": "C:/work/one", "has_page": True}
 
@@ -106,3 +106,31 @@ def test_codex_is_only_ever_recent(home):
     (s,) = running()["sessions"]
     assert (s["id"], s["status"], s["project"], s["has_page"]) == (MAIN, "recent", "C:/work/two", False)
     assert 119 <= s["seconds"] <= 125
+
+
+def bell(tmp_path, monkeypatch):
+    monkeypatch.setattr(main.notif, "TT_HOME", tmp_path)
+    monkeypatch.setattr(main.notif, "_DB_PATH", tmp_path / "notifications.db")
+    return lambda: [(n["title"], n["body"], n["href"]) for n in json.loads(ask("/notifications")[2])["notifications"]]
+
+
+def test_the_bell_says_when_claude_waits_and_stops_when_answered(home, tmp_path, monkeypatch):
+    seen = bell(tmp_path, monkeypatch)
+    main.notif.emit("budget_alert", "budget:x", "Budget alert")
+    waiting = {"status": "waiting", "waitingFor": "permission prompt"}
+    claude(home, **waiting, statusUpdatedAt=time.time() * 1000)
+    assert seen() == [("Budget alert", None, None)], "you are probably answering it right now"
+    claude(home, **waiting, statusUpdatedAt=1_000)
+    row = ("Claude needs your approval", "First request · one", "/sessions/known?agent=claude")
+    assert seen() == seen() == [row, ("Budget alert", None, None)]
+    main.notif.clear()
+    assert seen() == [], "cleared stays cleared"
+    claude(home, status="busy")
+    assert seen() == []
+    claude(home, status="waiting", statusUpdatedAt=2_000)
+    assert seen() == [("Claude is waiting for your answer", *row[1:])], "the next question is news again"
+
+
+def test_notifications_follow_the_data_folder():
+    from tt_paths import data_dir
+    assert main.notif._DB_PATH.parent == data_dir()

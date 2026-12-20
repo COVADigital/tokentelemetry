@@ -39,6 +39,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     getNotifications()
       .then((f) => {
         setFeed(f);
+        // An agent that got its answer is no longer news.
+        setToToast((prev) => prev.filter((p) => f.notifications.some((n) => n.id === p.id)));
         // Hand any not-yet-seen toast rows to the banner, once.
         const fresh = f.to_toast.filter((n) => !seenToToast.current.has(n.id));
         if (fresh.length) {

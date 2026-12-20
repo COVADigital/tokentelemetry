@@ -3,8 +3,8 @@
 This is the first *persisted user-state* TokenTelemetry writes beyond JSON
 config. It lives in its own database (`~/.tokentelemetry/notifications.db`),
 separate from `summaries.db`, and is deliberately generic: the `kind` column
-lets any feature post notifications (budget alerts today; "summary ready" /
-"update available" later).
+lets any feature post notifications (budget alerts, an agent waiting for an
+answer; "summary ready" / "update available" later).
 
 Lifecycle of a notification:
   - A detector inserts a row keyed by a stable `dedup_key` (INSERT OR IGNORE),
@@ -21,13 +21,14 @@ Design rules mirror summaries.py / harness_config.py:
 """
 from __future__ import annotations
 
-import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-TT_HOME = Path(os.environ.get("TOKENTELEMETRY_HOME") or (Path.home() / ".tokentelemetry"))
+from tt_paths import data_dir
+
+TT_HOME = data_dir()
 _DB_PATH = TT_HOME / "notifications.db"
 
 
@@ -131,6 +132,22 @@ def list_live() -> Dict[str, Any]:
     unread = sum(1 for it in items if not it["read"])
     to_toast = [it for it in items if not it["toasted"]]
     return {"notifications": items, "unread_count": unread, "to_toast": to_toast}
+
+
+def drop_over(kind: str, still_true: List[str]) -> None:
+    """Remove notifications of a kind that only matter while they are true (an agent
+    waiting for an answer), except those in `still_true`. One the user cleared
+    stays as it is until then, so it does not come back."""
+    try:
+        conn = _connect()
+        try:
+            marks = ",".join("?" * len(still_true))
+            conn.execute(f"DELETE FROM notifications WHERE kind=? AND dedup_key NOT IN ({marks})", (kind, *still_true))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
 
 
 def mark_toasted(ids: Optional[List[int]] = None) -> int:
