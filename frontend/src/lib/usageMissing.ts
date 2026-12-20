@@ -18,5 +18,5 @@ export function knownTotal(value: number, missing: number | undefined, format: (
 /** One sentence for next to a total, or null when every session has its counts. */
 export function missingUsageNote(missing: number | undefined): string | null {
   if (!missing) return null;
-  return `${missing.toLocaleString()} ${missing === 1 ? "session has" : "sessions have"} no saved token counts, so actual tokens and cost may be higher than shown.`;
+  return `${missing.toLocaleString()} ${missing === 1 ? "session has" : "sessions have"} missing or incomplete token counts, so actual tokens and cost may be higher than shown.`;
 }

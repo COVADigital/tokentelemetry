@@ -70,8 +70,8 @@ export default function ProjectShellLayout({ children }: { children: React.React
   const budgetPill = projBudget
     ? {
         value: projBudget.limit_type === "usd"
-          ? `${formatCost(projBudget.used)} / ${formatCost(projBudget.limit_value)}`
-          : `${formatTokens(projBudget.used)} / ${formatTokens(projBudget.limit_value)}`,
+          ? `${knownTotal(projBudget.used, projBudget.usage_missing_count, formatCost)} / ${formatCost(projBudget.limit_value)}`
+          : `${knownTotal(projBudget.used, projBudget.usage_missing_count, formatTokens)} / ${formatTokens(projBudget.limit_value)}`,
         color: BUDGET_TONE_COLOR[budgetTone(projBudget.fraction)],
       }
     : null;
@@ -182,10 +182,10 @@ export default function ProjectShellLayout({ children }: { children: React.React
                     {projectName} <span className="text-[10px] font-normal text-[var(--tt-fg-dim)]">(this repo · direct)</span>
                   </div>
                   <div className="text-[10px] text-[var(--tt-fg-dim)] tabular">
-                    {sessions.length} sessions · {formatTokens(totalTokens)} tok
+                    {sessions.length} sessions · {knownTotal(totalTokens, usageMissing, formatTokens)} tok
                   </div>
                 </div>
-                <span className="text-[11px] tabular text-amber-300 font-semibold shrink-0">{formatCost(totalCost)}</span>
+                <span className="text-[11px] tabular text-amber-300 font-semibold shrink-0">{knownTotal(totalCost, usageMissing, formatCost)}</span>
               </div>
               {project.worktrees.map((w) => (
                 <Link

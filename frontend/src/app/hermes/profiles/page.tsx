@@ -7,6 +7,7 @@ import { formatTokens, formatCost } from "@/lib/format";
 import { timeAgo } from "@/lib/notifications";
 import { profileColor, profileTint } from "@/lib/profileColor";
 import { Budget, BudgetStatus, getBudgets, putBudgets } from "@/lib/budgets";
+import { knownTotal } from "@/lib/usageMissing";
 import {
   Users, Power, BookOpen, Clock, Sparkles, TrendingUp, TrendingDown,
   Bot, Wallet, GitCompareArrows,
@@ -450,7 +451,7 @@ function ProfileCard({ p, budget, onSaveBudget }: {
               className="text-[10px] tabular text-[var(--tt-fg-muted)] hover:text-[var(--tt-fg)] shrink-0"
               title="Edit monthly budget"
             >
-              {formatCost(budget.used)} / {formatCost(budget.limit_value)} mo
+              {knownTotal(budget.used, budget.usage_missing_count, formatCost)} / {formatCost(budget.limit_value)} mo
             </button>
             {budget.alert_level && (
               <Badge variant="danger" size="xs">{Math.round(budget.fraction * 100)}%</Badge>

@@ -342,6 +342,7 @@ export default function SessionDetailPage() {
   const [reading, setReading] = useState(0);
   const [loading, setLoading] = useState(true);
   const [sessionInfo, setSessionInfo] = useState<Session | null>(null);
+  const partlyRead = sessionInfo?.usage_missing === "unreadable" && !!sessionInfo.tokens?.total;
   const [hermesOverlay, setHermesOverlay] = useState<TraceValue | null>(null);
   const [allHermesSessions, setAllHermesSessions] = useState<Session[] | null>(null);
   const [grokForensics, setGrokForensics] = useState<TraceValue | null>(null);
@@ -1090,11 +1091,12 @@ export default function SessionDetailPage() {
             <div className="flex items-center gap-2 flex-wrap justify-end">
               {sessionInfo?.tokens && (
                 <div className="hidden lg:flex items-center gap-3 bg-[var(--tt-sunken)] px-3 h-9 rounded-[var(--tt-radius)] border border-[var(--tt-border)]">
-                  {sessionInfo.usage_missing ? (
+                  {sessionInfo.usage_missing && (
                     <div title={USAGE_MISSING_REASON[sessionInfo.usage_missing]}>
-                      <TokenStat label="Tokens" value={sessionInfo.usage_missing === "unreadable" ? "unreadable" : "not recorded"} />
+                      <TokenStat label="Tokens" value={partlyRead ? "partly read" : sessionInfo.usage_missing === "unreadable" ? "unreadable" : "not recorded"} />
                     </div>
-                  ) : (agent === "qoder" || agent === "qoder-cn") ? (
+                  )}
+                  {sessionInfo.usage_missing && !partlyRead ? null : (agent === "qoder" || agent === "qoder-cn") ? (
                     sessionInfo.tokens && sessionInfo.tokens.total > 0 ? (
                       // A compaction snapshot recorded real token counts; show
                       // them next to the credit spend. Ordinary turns still
@@ -1275,7 +1277,7 @@ export default function SessionDetailPage() {
                    <StatPill
                      icon={<DollarSign size={11} />}
                      label={sessionInfo.cost_source === "reported" ? "Cost" : "API equiv."}
-                     value={formatCost(sessionInfo.cost)}
+                     value={partlyRead ? `${formatCost(sessionInfo.cost)}+` : formatCost(sessionInfo.cost)}
                      tone="amber"
                    />
                  )}

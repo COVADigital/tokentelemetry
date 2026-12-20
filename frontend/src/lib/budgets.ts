@@ -47,12 +47,14 @@ export interface BudgetStatus extends Budget {
   /** Highest crossed threshold, or null if under the lowest. */
   alert_level: number | null;
   sessions_in_window: number;
+  /** Sessions in the period whose tokens, or price, are not known. */
+  usage_missing_count?: number;
   /** ISO datetime the current period started (local time). */
   window_start: string;
   /** ISO datetime the period resets, or null for rolling windows. */
   reset_at: string | null;
   /** Per-agent split of spend within the window, richest first. */
-  breakdown_by_agent: Record<string, { cost: number; tokens: number }>;
+  breakdown_by_agent: Record<string, { cost: number; tokens: number; usage_missing_count?: number }>;
 }
 
 export const getBudgets = () =>

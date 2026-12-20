@@ -24,8 +24,18 @@ def test_subagents_count_once_on_their_parent():
     s = status()
     assert s["used"] == 3.5 and s["fraction"] == 0.5 and s["alert_level"] == 0.5
     assert s["sessions_in_window"] == 2
-    assert s["breakdown_by_agent"]["claude"] == {"cost": 3.5, "tokens": 170}
+    assert s["breakdown_by_agent"]["claude"] == {"cost": 3.5, "tokens": 170, "usage_missing_count": 0}
     assert status("tokens")["used"] == 180
+
+
+def test_unknown_usage_is_counted_not_hidden():
+    # ALONE has tokens but no price, so only a money budget is missing something.
+    assert status()["usage_missing_count"] == 1
+    assert status()["breakdown_by_agent"]["codex"]["usage_missing_count"] == 1
+    assert status("tokens")["usage_missing_count"] == 0
+    gone = {**ALONE, "usage_missing": "transcript_gone", "tokens": {"total": 0}}
+    budget = {"id": "x", "period": "monthly", "limit_type": "tokens", "limit_value": 7, "filters": {}, "thresholds": []}
+    assert main._compute_budget_status(budget, [PARENT, gone], NOW)["usage_missing_count"] == 1
 
 
 def test_a_model_budget_counts_subagents_under_their_own_model():

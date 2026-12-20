@@ -7,14 +7,15 @@ import { useResource } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { getAgent } from "@/lib/agents";
 import { formatCost, formatTokens } from "@/lib/format";
+import { knownTotal, missingUsageNote } from "@/lib/usageMissing";
 import { Card, CardHeader, CardTitle } from "@/components/ui";
 import {
   type BudgetStatus, type BudgetLimitType, budgetTone,
 } from "@/lib/budgets";
 
 /** Format a USD-or-token amount per the budget's limit type. */
-function fmtAmount(v: number, type: BudgetLimitType): string {
-  return type === "usd" ? formatCost(v) : `${formatTokens(v)} tok`;
+function fmtAmount(v: number, type: BudgetLimitType, missing?: number): string {
+  return type === "usd" ? knownTotal(v, missing, formatCost) : `${knownTotal(v, missing, formatTokens)} tok`;
 }
 
 const TONE_BAR: Record<string, string> = {
@@ -54,8 +55,8 @@ function ProgressRow({
         />
       </div>
       <span className={cn("tabular text-[11px] whitespace-nowrap", TONE_TEXT[tone])}>
-        {fmtAmount(b.used, b.limit_type)} / {fmtAmount(b.limit_value, b.limit_type)}
-        <span className="text-[var(--tt-fg-dim)]"> · {pct}%</span>
+        {fmtAmount(b.used, b.limit_type, b.usage_missing_count)} / {fmtAmount(b.limit_value, b.limit_type)}
+        <span className="text-[var(--tt-fg-dim)]"> · {b.usage_missing_count ? "at least " : ""}{pct}%</span>
       </span>
     </div>
   );
@@ -63,8 +64,8 @@ function ProgressRow({
 
 /** A tracked agent that has no sub-budget — show spend, no bar. */
 function TrackedRow({
-  label, labelColor, used, limitType,
-}: { label: string; labelColor?: string; used: number; limitType: BudgetLimitType }) {
+  label, labelColor, used, missing, limitType,
+}: { label: string; labelColor?: string; used: number; missing?: number; limitType: BudgetLimitType }) {
   return (
     <div className="grid grid-cols-[120px_1fr_auto] items-center gap-3">
       <span
@@ -75,7 +76,7 @@ function TrackedRow({
       </span>
       <div className="h-2 rounded-full tt-tint-1 overflow-hidden opacity-40" />
       <span className="tabular text-[11px] text-[var(--tt-fg-dim)] whitespace-nowrap">
-        {fmtAmount(used, limitType)}
+        {fmtAmount(used, limitType, missing)}
         <span className="opacity-60"> · no limit</span>
       </span>
     </div>
@@ -138,10 +139,11 @@ export default function BudgetCard({
   const tracked = projTotal
     ? Object.entries(projTotal.breakdown_by_agent)
         .filter(([a]) => !budgetedAgents.has(a))
-        .map(([a, v]) => ({ agent: a, used: refType === "usd" ? v.cost : v.tokens }))
-        .filter((x) => x.used > 0)
+        .map(([a, v]) => ({ agent: a, used: refType === "usd" ? v.cost : v.tokens, missing: v.usage_missing_count }))
+        .filter((x) => x.used > 0 || x.missing)
     : [];
 
+  const usageNote = missingUsageNote(projTotal ? projTotal.usage_missing_count : agentBudgets.reduce((n, b) => n + (b.usage_missing_count ?? 0), 0));
   const headerAlert = projTotal && projTotal.alert_level != null;
 
   return (
@@ -155,7 +157,7 @@ export default function BudgetCard({
             )}
           </CardTitle>
           <p className="text-[11px] text-[var(--tt-fg-dim)] mt-0.5">
-            Spend {projTotal ? periodLabel(projTotal) : periodLabel(agentBudgets[0])} vs limit. Observational — alerts only, no caps.
+            {refType === "usd" ? "Estimated API cost" : "Tokens"} {projTotal ? periodLabel(projTotal) : periodLabel(agentBudgets[0])} vs limit. Observational — alerts only, no caps.
           </p>
         </div>
         <Link
@@ -186,6 +188,7 @@ export default function BudgetCard({
                   label={meta.label}
                   labelColor={meta.hex}
                   used={t.used}
+                  missing={t.missing}
                   limitType={refType}
                 />
               );
@@ -193,6 +196,7 @@ export default function BudgetCard({
           </div>
         )}
       </div>
+      {usageNote && <p className="mt-3 text-[12px] leading-relaxed text-[var(--tt-fg-muted)]">{usageNote}</p>}
     </Card>
   );
 }

@@ -15035,6 +15035,7 @@ def _compute_budget_status(budget: Dict[str, Any], sessions: List[Dict[str, Any]
 
     used = 0.0
     sessions_in_window = 0
+    missing = 0  # sessions whose tokens, or price, are not known: never a silent zero
     per_agent: Dict[str, Dict[str, float]] = {}
     for s in sessions:
         ts = s.get("timestamp")
@@ -15064,7 +15065,10 @@ def _compute_budget_status(budget: Dict[str, Any], sessions: List[Dict[str, Any]
         used += cost if limit_type == "usd" else toks
         sessions_in_window += 1
         a = s.get("agent", "unknown")
-        bucket = per_agent.setdefault(a, {"cost": 0.0, "tokens": 0.0})
+        bucket = per_agent.setdefault(a, {"cost": 0.0, "tokens": 0.0, "missing": 0})
+        if own and (s.get("usage_missing") or (limit_type == "usd" and s.get("cost") is None and toks)):
+            missing += 1
+            bucket["missing"] += 1
         bucket["cost"] += cost
         bucket["tokens"] += toks
 
@@ -15089,11 +15093,12 @@ def _compute_budget_status(budget: Dict[str, Any], sessions: List[Dict[str, Any]
         "fraction": round(fraction, 4),
         "alert_level": alert_level,
         "sessions_in_window": sessions_in_window,
+        "usage_missing_count": missing,
         "window_start": start.isoformat(),
         "period_key": period_key,
         "reset_at": reset.isoformat() if reset else None,
         "breakdown_by_agent": {
-            a: {"cost": round(v["cost"], 6), "tokens": int(v["tokens"])}
+            a: {"cost": round(v["cost"], 6), "tokens": int(v["tokens"]), "usage_missing_count": v["missing"]}
             for a, v in sorted(per_agent.items(), key=lambda kv: kv[1]["cost"], reverse=True)
         },
     }
@@ -15320,6 +15325,7 @@ async def get_analytics(
         is_local_session, load_power_config, default_tok_per_sec_for_model, co2_for_session,
     )
     from insights import energy_wh, cloud_equiv_cost, savings_vs_cloud
+    from collections import Counter
     pc = load_power_config()
     load_watts = pc.get("loadWatts", 80)
     ref_model = pc.get("referenceCloudModel", "claude-sonnet-4-6")
@@ -15347,16 +15353,19 @@ async def get_analytics(
     sessions = list(merged.values())
     # Counted from the live scan, not the store: a session without a transcript is
     # stored undated, so a date-filtered query would miss it.
-    usage_missing_count = sum(
-        1 for s in await get_sessions_cached()
+    # One that could only be partly read has tokens, but not all of them.
+    missing_by_agent = Counter(
+        s.get("agent") for s in await get_sessions_cached()
         if s.get("usage_missing") and _session_in_filters(s, from_b, to_b, agents, models, projects)
-        and not (merged.get((s.get("agent"), s.get("id")), s).get("tokens") or {}).get("total"))
+        and (s["usage_missing"] == "unreadable"
+             or not (merged.get((s.get("agent"), s.get("id")), s).get("tokens") or {}).get("total")))
     by_agent = {}; by_day = {}; by_model = {}
     for s in sessions:
         agent = s["agent"]
         if agent not in by_agent:
             by_agent[agent] = {"input": 0, "output": 0, "cached": 0, "cache_reads": 0, "total": 0, "cost": 0.0,
-                               "energy_wh": 0.0, "savings_usd": 0.0, "co2_g": 0.0, "session_count": 0}
+                               "energy_wh": 0.0, "savings_usd": 0.0, "co2_g": 0.0, "session_count": 0,
+                               "usage_missing_count": missing_by_agent[agent]}
         st = s.get("tokens", {})
         # None for an unpriced session; feeds three aggregates plus
         # savings_vs_cloud() below, all of which need a number.
@@ -15634,7 +15643,7 @@ async def get_analytics(
             "co2_g": sum(a["co2_g"] for a in by_agent.values()),
             "cache_hit_pct": _cache_hit_pct(total_input, total_cache_reads),
         },
-        "usage_missing_count": usage_missing_count,
+        "usage_missing_count": sum(missing_by_agent.values()),
         "coverage": history_store.coverage(),
         "granularity": granularity,
         "pricing_updated": PRICING_UPDATED,

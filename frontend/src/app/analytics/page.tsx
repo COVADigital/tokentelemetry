@@ -22,7 +22,7 @@ import {
   Table, THead, TBody, TR, TH, TD, AgentBadge, Badge, EmptyState, Skeleton,
 } from "@/components/ui";
 
-import { missingUsageNote } from "@/lib/usageMissing";
+import { knownTotal, missingUsageNote } from "@/lib/usageMissing";
 
 interface AnalyticsData {
   usage_missing_count?: number;
@@ -72,7 +72,9 @@ interface AnalyticsData {
 
 interface AgentStats {
   input: number; output: number; cached: number; total: number; cost: number; session_count: number;
+  usage_missing_count?: number;
 }
+const known = (s: AgentStats, n: number) => knownTotal(n, s.usage_missing_count, (v) => v.toLocaleString());
 
 /* ──────────────────────────────────────────────────────────────────────────
    Recharts theme — picks values per active theme. Recharts can't read
@@ -510,11 +512,11 @@ export default function AnalyticsPage() {
                   <TR key={name} interactive>
                     <TD className="pl-5"><AgentBadge agent={name} /></TD>
                     <TD className="text-right tabular text-[var(--tt-fg-muted)]">{s.session_count}</TD>
-                    <TD className="text-right tabular text-[var(--tt-fg-muted)]">{s.input.toLocaleString()}</TD>
-                    <TD className="text-right tabular text-[var(--tt-fg-muted)]">{s.output.toLocaleString()}</TD>
-                    <TD className="text-right tabular text-cyan-300/80">{s.cached.toLocaleString()}</TD>
-                    <TD className="text-right tabular font-semibold text-[var(--tt-fg)]">{s.total.toLocaleString()}</TD>
-                    <TD className="text-right pr-5 tabular font-semibold text-amber-300">${s.cost.toFixed(2)}</TD>
+                    <TD className="text-right tabular text-[var(--tt-fg-muted)]">{known(s, s.input)}</TD>
+                    <TD className="text-right tabular text-[var(--tt-fg-muted)]">{known(s, s.output)}</TD>
+                    <TD className="text-right tabular text-cyan-300/80">{known(s, s.cached)}</TD>
+                    <TD className="text-right tabular font-semibold text-[var(--tt-fg)]" title={missingUsageNote(s.usage_missing_count) ?? undefined}>{known(s, s.total)}</TD>
+                    <TD className="text-right pr-5 tabular font-semibold text-amber-300" title={missingUsageNote(s.usage_missing_count) ?? undefined}>{knownTotal(s.cost, s.usage_missing_count, (v) => `$${v.toFixed(2)}`)}</TD>
                   </TR>
                 ))}
             </TBody>

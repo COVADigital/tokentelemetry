@@ -9,6 +9,7 @@ import {
 
 import { getAgent } from "@/lib/agents";
 import { cn } from "@/lib/cn";
+import { knownTotal } from "@/lib/usageMissing";
 import {
   Card, CardHeader, CardTitle, CardEyebrow, StatTile, EmptyState,
 } from "@/components/ui";
@@ -46,7 +47,7 @@ export default function InsightsTab() {
       daily[dayKey(d)] = { date: dayKey(d), count: 0, tokens: 0, cost: 0, byAgent: {} };
     }
 
-    const agentStats: Record<string, { count: number; tokens: number; firstSeen: number; lastSeen: number }> = {};
+    const agentStats: Record<string, { count: number; tokens: number; missing: number; firstSeen: number; lastSeen: number }> = {};
     const toolCounts: Record<string, { sessions: number; byAgent: Record<string, number> }> = {};
     const hourly: number[] = Array(24).fill(0);
     const activeDays = new Set<string>();
@@ -65,10 +66,11 @@ export default function InsightsTab() {
       const ts = new Date(s.timestamp); if (isNaN(ts.getTime())) continue;
       const tsMs = ts.getTime();
       const k = dayKey(new Date(ts.getFullYear(), ts.getMonth(), ts.getDate()));
-      const tok = s.tokens?.total || 0;
+      // Subagents count on the session that started them, as in the header above.
+      const tok = (s.tokens?.total || 0) + (s.tokens?.delegated_total || 0);
       if (daily[k]) {
         daily[k].count += 1; daily[k].tokens += tok;
-        daily[k].cost += s.cost || 0;
+        daily[k].cost += (s.cost || 0) + (s.delegated_cost || 0);
         daily[k].byAgent[s.agent] = (daily[k].byAgent[s.agent] || 0) + 1;
       }
       activeDays.add(k);
@@ -81,8 +83,8 @@ export default function InsightsTab() {
         perAgentDaily[s.agent][k].tokens += tok;
       }
 
-      const as = agentStats[s.agent] ||= { count: 0, tokens: 0, firstSeen: tsMs, lastSeen: tsMs };
-      as.count += 1; as.tokens += tok;
+      const as = agentStats[s.agent] ||= { count: 0, tokens: 0, missing: 0, firstSeen: tsMs, lastSeen: tsMs };
+      as.count += 1; as.tokens += tok; as.missing += s.usage_missing ? 1 : 0;
       as.firstSeen = Math.min(as.firstSeen, tsMs); as.lastSeen = Math.max(as.lastSeen, tsMs);
 
       const seenTools = new Set<string>();
@@ -199,6 +201,7 @@ export default function InsightsTab() {
   const goals = useMemo(() => deriveProjectGoals(sessions), [sessions]);
 
   const totalTokens = insights.agents.reduce((a, [, x]) => a + x.tokens, 0);
+  const missing = insights.agents.reduce((a, [, x]) => a + x.missing, 0);
   const totalSessions = insights.agents.reduce((a, [, x]) => a + x.count, 0);
 
   if (sessions.length === 0) {
@@ -223,7 +226,7 @@ export default function InsightsTab() {
         <StatTile label="Current streak" value={`${insights.current}d`} icon={<Flame size={16} />} accent="var(--tt-success)" />
         <StatTile label="Longest streak" value={`${insights.longest}d`} icon={<Flame size={16} />} accent="var(--tt-warn)" />
         <StatTile label="Total sessions" value={fmtNum(totalSessions)} icon={<Activity size={16} />} accent="var(--tt-brand)" />
-        <StatTile label="Total tokens" value={totalTokens.toLocaleString()} icon={<Sparkles size={16} />} accent="#a855f7" />
+        <StatTile label="Total tokens" value={knownTotal(totalTokens, missing, (v) => v.toLocaleString())} icon={<Sparkles size={16} />} accent="#a855f7" />
       </div>
 
       {/* Combined activity heatmap */}
@@ -283,7 +286,7 @@ export default function InsightsTab() {
                     color={meta.hex}
                   />
                   <span className="tabular text-[10px] text-[var(--tt-fg-dim)] whitespace-nowrap">
-                    {stats.count} sess · {fmtNum(stats.tokens)} tok
+                    {stats.count} sess · {knownTotal(stats.tokens, stats.missing, fmtNum)} tok
                   </span>
                 </div>
               );
@@ -302,7 +305,7 @@ export default function InsightsTab() {
               <p className="text-[11px] text-[var(--tt-fg-dim)] mt-0.5">
                 {eco.sessionsWithSpawns > 0
                   ? <>{eco.sessionsWithSpawns} session{eco.sessionsWithSpawns === 1 ? "" : "s"} delegated work in this project
-                      {eco.delegatedTokens > 0 && <> · +{fmtNum(eco.delegatedTokens)} delegated tokens (${eco.delegatedCost.toFixed(2)})</>}
+                      {eco.delegatedTokens > 0 && <> · {fmtNum(eco.delegatedTokens)} delegated tokens (${eco.delegatedCost.toFixed(2)}), already in totals</>}
                       {eco.linkedChildren > 0 && <> · {eco.linkedChildren} child session{eco.linkedChildren === 1 ? "" : "s"} ({fmtNum(eco.childTokens)} tok, already in totals)</>}</>
                   : "Skill & MCP usage recorded in this project's sessions."}
               </p>
@@ -437,7 +440,7 @@ export default function InsightsTab() {
                   <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, backgroundColor: meta.hex }} />
                 </div>
                 <span className="tabular text-[10px] text-[var(--tt-fg-dim)] whitespace-nowrap">
-                  {s.count} sess · {fmtNum(s.tokens)} tok
+                  {s.count} sess · {knownTotal(s.tokens, s.missing, fmtNum)} tok
                 </span>
               </div>
             );

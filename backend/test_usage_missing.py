@@ -95,3 +95,19 @@ def test_claude_session_without_transcript_and_the_counts(scan_env, monkeypatch)
     monkeypatch.setattr(main, "get_sessions_cached", cached)
     project = asyncio.run(main.get_projects())[0]
     assert (project["session_count"], project["usage_missing_count"]) == (2, 1)
+
+
+def test_analytics_counts_partly_read_sessions_per_agent(monkeypatch):
+    from datetime import datetime, timezone
+    import history_store
+    row = {"project": "/p", "timestamp": datetime.now(timezone.utc), "model": "m", "cost": 1.0, "tokens": {"input": 5, "output": 5, "cached": 0, "total": 10}}
+    sessions = [{**row, "agent": "claude", "id": "ok"}, {**row, "agent": "claude", "id": "part", "usage_missing": "unreadable"},
+                {**row, "agent": "codex", "id": "x"}]
+
+    async def cached(fresh=False):
+        return sessions
+    monkeypatch.setattr(main, "get_sessions_cached", cached)
+    monkeypatch.setattr(history_store, "query", lambda *a: [])
+    data = asyncio.run(main.get_analytics(from_=None, to=None, granularity="day", agents=[], models=[], projects=[]))
+    assert data["usage_missing_count"] == 1
+    assert {a: v["usage_missing_count"] for a, v in data["by_agent"].items()} == {"claude": 1, "codex": 0}
