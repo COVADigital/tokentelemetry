@@ -41,10 +41,14 @@ def test_claude_title_is_not_the_first_command(scan_env, monkeypatch):
     claude = scan_env / ".claude"
     monkeypatch.setattr(main, "CLAUDE_DIR", claude)
     (claude / "projects" / "app").mkdir(parents=True)
-    typed = [("a", "/resume"), ("a", "Fix the header"), ("b", "/usage"), ("c", "/resume"), ("d", "/review the header")]
+    paste = "[Pasted text #1 +46 lines]"
+    typed = [("e", paste), ("e", "approve"), ("f", paste), ("f", "Now the footer"), ("g", paste), ("a", "/resume"), ("a", "Fix the header"), ("b", "/usage"), ("c", "/resume"), ("d", "/review the header")]
     (claude / "history.jsonl").write_text("".join(
         json.dumps({"sessionId": s, "display": d, "timestamp": 1786000000000, "project": "/Users/dev/code/app"}) + "\n" for s, d in typed), encoding="utf-8")
     (claude / "projects" / "app" / "c.jsonl").write_text(json.dumps(
         {"type": "user", "cwd": "/Users/dev/code/app", "message": {"role": "user", "content": "From the transcript"}}) + "\n", encoding="utf-8")
+    (claude / "projects" / "app" / "e.jsonl").write_text(json.dumps(
+        {"type": "user", "cwd": "/Users/dev/code/app", "message": {"role": "user", "content": '<pasted_content id="1">\nFinish the\nlinks page\n</pasted_content>'}}) + "\n", encoding="utf-8")
     titles = {s["id"]: s["display"] for s in main._scan_sessions_sync() if s["agent"] == "claude"}
-    assert titles == {"a": "Fix the header", "b": "/usage", "c": "From the transcript", "d": "/review the header"}
+    assert titles == {"a": "Fix the header", "b": "/usage", "c": "From the transcript", "d": "/review the header",
+                      "e": "Finish the links page", "f": "Now the footer", "g": paste}

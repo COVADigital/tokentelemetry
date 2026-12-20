@@ -7350,6 +7350,8 @@ def _claude_user_prompt_preview(data: Dict[str, Any], limit: int = 200) -> Optio
         return None
     if not text.strip():
         return None
+    if "<pasted_content" in text:
+        text = " ".join(_summaries.person_text(text).split())
     text = _strip_context_tags(text)
     if (not text
             or text.startswith("<local-command-")
@@ -8198,6 +8200,7 @@ def _scan_sessions_sync():
     claude_history = CLAUDE_DIR / "history.jsonl"
     claude_sessions: dict = {}
     claude_commands: dict = {}  # "/resume" and the like: a title only when nothing else was typed
+    claude_pasted: set = set()  # began with a paste, which only the transcript has in full
     # Pre-index Claude session files to avoid recursive glob in loop
     claude_file_map: dict = {}
     try:
@@ -8251,7 +8254,11 @@ def _scan_sessions_sync():
                         typed = str(data.get("display") or "").strip()
                         if re.fullmatch(r"/[\w:-]+|exit|quit", typed):
                             claude_commands.setdefault(sid, typed)
-                        elif typed and not claude_sessions[sid].get("display"):
+                        elif typed and not claude_sessions[sid].get("display") and re.fullmatch(r"(\[Pasted text #\d+( \+\d+ lines)?\]\s*)+", typed):
+                            claude_commands[sid] = typed
+                            if sid in claude_file_map:
+                                claude_pasted.add(sid)
+                        elif typed and sid not in claude_pasted and not claude_sessions[sid].get("display"):
                             claude_sessions[sid]["display"] = data["display"]
                     except Exception: continue
         except Exception: pass
