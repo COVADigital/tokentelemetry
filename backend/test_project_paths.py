@@ -141,12 +141,18 @@ def test_canonical_project_strips_vscode_leading_slash():
     assert f("/c:/Users/dev/proj/") == "C:/Users/dev/proj"  # trailing sep stripped
 
 
+def test_a_drive_letter_has_no_case():
+    f = canonical_project
+    assert f("c:\\Users\\dev\\proj") == f("c:/Users/dev/proj") == CANONICAL
+    assert f("C:/Users/dev/PROJ") != CANONICAL  # folder names keep theirs
+
+
 def test_canonical_project_preserves_drive_root():
     # "C:" (no trailing slash) means "current dir on drive C" on Windows —
     # that is not the same as the drive root "C:/". Stripping the slash corrupts.
     f = canonical_project
     assert f("C:/") == "C:/"
-    assert f("c:/") == "c:/"   # POSIX-cased passthrough (not a VS Code path)
+    assert f("c:/") == "C:/"
     assert f("C:") == "C:"     # bare drive specifier must not gain a slash
 
 

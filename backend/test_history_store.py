@@ -49,6 +49,13 @@ def test_upsert_is_idempotent_and_updates_growing_session():
     assert rows[0]["tokens"]["total"] == 31, "row should reflect the latest scan"
 
 
+def test_rows_with_a_lowercase_drive_still_match():
+    h = _fresh_store()
+    h.upsert_sessions([_session(project="c:/dev/app"), _session(sid="s2", project="C:/dev/app")])
+    rows = h.query(projects=["C:/dev/app"])
+    assert {r["id"] for r in rows} == {"s1", "s2"} and {r["project"] for r in rows} == {"C:/dev/app"}
+
+
 def test_mark_absent_flags_without_deleting():
     h = _fresh_store()
     h.upsert_sessions([_session()])

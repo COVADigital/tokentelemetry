@@ -415,7 +415,7 @@ def _rehydrate(r: sqlite3.Row) -> Dict[str, Any]:
     out: Dict[str, Any] = {
         "id": r["id"],
         "agent": r["agent"],
-        "project": r["project"],
+        "project": canonical_project(r["project"]),
         "model": r["model"],
         "provider": r["provider"],
         "endpoint": r["endpoint"],
@@ -486,6 +486,8 @@ def query(
         if col == "project" and vals:
             # Rows store the canonical form; accept either separator style.
             vals = [canonical_project(v) for v in vals]
+            # Rows from before drive letters were uppercased.
+            vals += [v[0].lower() + v[1:] for v in vals if v[1:2] == ":"]
         if vals:
             where.append(f"{col} IN ({','.join('?' * len(vals))})")
             params.extend(vals)

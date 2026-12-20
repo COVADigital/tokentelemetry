@@ -52,7 +52,10 @@ def canonical_project(path: str | None) -> str | None:
     letter is uppercased to match what other agents emit (``C:/...``).
     That single normalisation intentionally changes case for that prefix.
 
-    Not folded on purpose: letter case elsewhere (``C:\\Repo`` vs ``c:/repo``
+    A lowercase drive letter is uppercased too: the same agent writes ``e:`` or
+    ``E:`` depending on how it was started, and a drive has no letter case.
+
+    Not folded on purpose: letter case elsewhere (``C:\\Repo`` vs ``C:/repo``
     stay distinct — folding would merge different directories on
     case-sensitive filesystems). Non-path values ("unknown", agent sentinels,
     ``None``, ``""``) pass through unchanged.
@@ -66,7 +69,7 @@ def canonical_project(path: str | None) -> str | None:
     if m:
         path = m.group(1).upper() + ":/" + path[len(m.group(0)):]
     if _WIN_PATH_RE.match(path):
-        path = path.replace("\\", "/")
+        path = path[0].upper() + path[1:].replace("\\", "/") if path[1] == ":" else path.replace("\\", "/")
     had_trailing_slash = path.endswith("/") or path.endswith("\\")
     trimmed = path.rstrip("/")
     # A lone "/" or "//" must not collapse to "".
