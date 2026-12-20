@@ -164,6 +164,30 @@ def test_unpriced_model_logs_warning_once(monkeypatch):
         pricing._warned_unpriced_models.discard("totally-unknown-model-xyz")
 
 
+def test_a_price_that_is_only_the_general_rate_is_called_a_guess(monkeypatch):
+    for name in ("local_power_enabled", "is_local_session", "is_subscription_model",
+                 "is_subscription_endpoint", "is_subscription_provider"):
+        monkeypatch.setattr(power_config, name, lambda *a, **k: False)
+    assert pricing.price_guessed("totally-unknown-model-xyz") and pricing.price_guessed(None)
+    assert not pricing.price_guessed("claude-opus-5-5")
+    assert not pricing.price_guessed("claude-opus-5-5-20261101")  # priced as its family
+    monkeypatch.setattr(power_config, "is_subscription_model", lambda *a, **k: True)
+    assert not pricing.price_guessed("totally-unknown-model-xyz")  # costs nothing per call
+
+
+def test_a_new_hosted_model_is_not_priced_as_electricity(monkeypatch):
+    """Someone with a local server set up still runs new Claude and GPT releases in the cloud."""
+    for name in ("is_local_session", "is_subscription_model", "is_subscription_endpoint", "is_subscription_provider"):
+        monkeypatch.setattr(power_config, name, lambda *a, **k: False)
+    monkeypatch.setattr(power_config, "local_power_enabled", lambda: True)
+    general = pricing.PRICING["_default"]["in"] + pricing.PRICING["_default"]["out"]
+    for model in ("claude-next-9", "gpt-99.1-sol"):
+        assert calculate_cost(model, MTOK, MTOK, 0) == general
+        assert pricing.price_guessed(model)
+    assert calculate_cost("some-home-model", MTOK, MTOK, 0) < general
+    assert not pricing.price_guessed("some-home-model")
+
+
 if __name__ == "__main__":
     test_cache_write_priced_at_1_25x_input()
     test_cache_write_1h_priced_at_2x_input()

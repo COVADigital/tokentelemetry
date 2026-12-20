@@ -18,6 +18,7 @@
 
 import json
 import logging
+import re
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
@@ -572,6 +573,45 @@ def _normalize_model_id(model: str) -> str:
     return m
 
 
+# Sold only as a service, so an unlisted one is a new release, never a local model.
+_HOSTED_ONLY = re.compile(r"(^|/)(claude-|gpt-\d|gemini-\d)")
+
+
+def _known_rates(m_norm: str, provider: Optional[str], at) -> Optional[Dict[str, Any]]:
+    """Rates listed for a normalized model id, or None."""
+    # A dated rate beats both tables: the tables hold today's price, and for
+    # a session that predates a repricing today's price is the wrong answer.
+    config = rates_for(m_norm, provider, at)
+    if provider and not config:
+        config = PRICING_BY_PROVIDER.get((provider.lower(), m_norm))
+    if not config:
+        config = PRICING.get(m_norm)
+    if not config:
+        # Fuzzy prefix match against the flat table (longer keys first)
+        sorted_keys = sorted([k for k in PRICING.keys() if k != "_default"], key=len, reverse=True)
+        for k in sorted_keys:
+            if _fuzzy_key_matches(k, m_norm):
+                config = PRICING[k]
+                break
+    return config
+
+
+def price_guessed(model_name: Optional[str], provider: Optional[str] = None,
+                  endpoint: Optional[str] = None, billing_mode: Optional[str] = None) -> bool:
+    """True when calculate_cost has only the general ``_default`` rate for this
+    model, so its cost is a guess."""
+    if model_name and _known_rates(_normalize_model_id(str(model_name)), provider, None):
+        return False
+    from power_config import (
+        is_local_session, is_subscription_endpoint, is_subscription_model,
+        is_subscription_provider, local_power_enabled,
+    )
+    return not (is_subscription_endpoint(endpoint) or is_subscription_model(model_name)
+                or is_subscription_provider(provider) or (model_name and local_power_enabled()
+                                                       and not _HOSTED_ONLY.search(_normalize_model_id(str(model_name))))
+                or is_local_session(model_name, endpoint, provider, billing_mode))
+
+
 def calculate_cost(
     model_name: Optional[str],
     input_tokens: int,
@@ -664,20 +704,7 @@ def calculate_cost(
         config = PRICING["_default"]
     else:
         m_norm = _normalize_model_id(str(model_name))
-        # A dated rate beats both tables: the tables hold today's price, and for
-        # a session that predates a repricing today's price is the wrong answer.
-        config = rates_for(m_norm, provider, at)
-        if provider and not config:
-            config = PRICING_BY_PROVIDER.get((provider.lower(), m_norm))
-        if not config:
-            config = PRICING.get(m_norm)
-        if not config:
-            # Fuzzy prefix match against the flat table (longer keys first)
-            sorted_keys = sorted([k for k in PRICING.keys() if k != "_default"], key=len, reverse=True)
-            for k in sorted_keys:
-                if _fuzzy_key_matches(k, m_norm):
-                    config = PRICING[k]
-                    break
+        config = _known_rates(m_norm, provider, at)
         if not config:
             # No known API rate for this model. If the user has opted in via
             # ~/.tokentelemetry/power.json, treat it as a local model and price
@@ -687,7 +714,7 @@ def calculate_cost(
                     local_power_enabled, load_power_config, electricity_cost,
                     default_tok_per_sec_for_model,
                 )
-                if local_power_enabled():
+                if local_power_enabled() and not _HOSTED_ONLY.search(m_norm):
                     pc = load_power_config()
                     return electricity_cost(
                         output_tokens,
