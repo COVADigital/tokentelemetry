@@ -539,8 +539,23 @@ def _is_foreign_name(host_header: str) -> bool:
     return host != "localhost" and host not in allowed
 
 
+def _is_foreign_write(request: Request) -> bool:
+    """True when a page that is not the dashboard tries to change something. CORS only
+    keeps such a page from reading the answer: without a body, or with a plain one, the
+    request itself still arrives. Programs send no Origin and are not affected."""
+    origin = request.headers.get("origin")
+    if origin is None or request.method in ("GET", "HEAD", "OPTIONS"):
+        return False
+    if origin.split("://", 1)[-1] == request.headers.get("host"):  # one address for both, behind a proxy
+        return False
+    return not re.fullmatch(_cors_origin_regex(), origin)
+
+
 class RemoteAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        if _is_foreign_write(request):
+            return JSONResponse(status_code=403, content={
+                "detail": "Only the dashboard can change things here. Add this page's address to --allowed-origins to allow it."})
         client = request.client.host if request.client else None
         if _is_loopback(client) and _is_foreign_name(request.headers.get("host", "")):
             return JSONResponse(status_code=403, content={

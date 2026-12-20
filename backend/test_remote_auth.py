@@ -214,6 +214,19 @@ def test_presented_token_helper():
     assert _presented_token(_Req({}, {})) == ""
 
 
+def test_only_the_dashboard_can_change_things():
+    """Another website can't read answers, but its POST still arrives. It must do nothing."""
+    _set_token(None)
+    post = lambda **h: asyncio.run(_request("POST", "/no-such-route", client=LOOPBACK, headers=h))[0]
+    assert post(Host="localhost:18000", Origin="https://evil.example") == 403
+    assert post(Host="localhost:18000", Origin="null") == 403
+    assert post(Host="localhost:18000", Origin="http://localhost:3000") == 404
+    assert post(Host="localhost:18000") == 404  # a program, not a page
+    assert post(Host="10.0.0.5", Origin="http://10.0.0.5") == 404  # dashboard and API on one address
+    status, _ = _get(client=LOOPBACK, headers={"Origin": "https://evil.example"})
+    assert status == 200, status  # reading is CORS's job, as before
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failed = 0
