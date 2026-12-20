@@ -23,7 +23,10 @@ export interface ProjectFile {
   last_changed_at: string | null;
 }
 
-export interface ProjectFiles { project: string; files: ProjectFile[]; file_count: number; coverage: Coverage }
+/** Another working copy of the same repo, with files of its own. */
+export interface WorkingCopy { project: string; session_count: number }
+
+export interface ProjectFiles { project: string; files: ProjectFile[]; file_count: number; coverage: Coverage; copies?: WorkingCopy[] }
 
 export type FileLink =
   /** The log names this exact file. */
@@ -54,7 +57,7 @@ export interface FileSession {
   item_count: number;
 }
 
-export interface FileActivity { project: string; path: string; sessions: FileSession[]; coverage: Coverage }
+export interface FileActivity { project: string; path: string; sessions: FileSession[]; coverage: Coverage; copies?: WorkingCopy[] }
 
 /** Rows that are here without the log naming this exact file. */
 export const UNCERTAIN: Partial<Record<FileLink, { label: string; note: string }>> = {

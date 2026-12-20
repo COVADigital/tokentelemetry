@@ -137,6 +137,34 @@ def test_work_from_a_folder_above_counts_when_it_names_the_file(monkeypatch):
     assert [s["id"] for s in asyncio.run(main.project_file_activity(ROOT, "src/cart.ts", 40))["sessions"]] == ["above"]
 
 
+def test_the_other_working_copies_are_named_not_mixed_in(tmp_path, monkeypatch):
+    repo, beside = tmp_path / "shop", tmp_path / "shop-next"
+    (repo / ".git" / "worktrees" / "next").mkdir(parents=True)
+    (repo / "web").mkdir()
+    (beside / "web").mkdir(parents=True)
+    (beside / ".git").write_text(f"gitdir: {repo / '.git' / 'worktrees' / 'next'}")
+    (tmp_path / "other" / ".git").mkdir(parents=True)
+    path = {k: main.canonical_project(str(v)) for k, v in {
+        "repo": repo, "web": repo / "web", "beside": beside, "beside_web": beside / "web", "other": tmp_path / "other",
+        "gone": repo / ".claude" / "worktrees" / "gone"}.items()}
+    sessions = [{"id": k, "agent": "claude", "project": path.get(k, k), "timestamp": "2026-01-01"} for k in (*path, "unknown")]
+
+    async def known():
+        return sessions
+    monkeypatch.setattr(main, "_known_sessions", known)
+    monkeypatch.setattr(main, "_file_log", lambda session_id, _agent: fa.collect(
+        [use("e1", "Edit", "01", file_path=str(beside / "a.ts")), result("e1", "01")] if session_id == "beside" else []))
+
+    def copies(project, name="a.ts"):
+        got = asyncio.run(main.project_file_activity(project, name, 40))
+        return len(got["sessions"]), [(c["project"], c["session_count"]) for c in got["copies"]]
+    assert copies(path["repo"]) == (0, [(path["beside"], 2), (path["gone"], 1)])
+    assert copies(path["beside"]) == (1, [(path["repo"], 2), (path["gone"], 1)])
+    assert copies(path["web"]) == (0, []) and copies(path["other"]) == (0, [])
+    sessions[:] = [s for s in sessions if s["id"] == "beside"]  # nobody worked in the main folder
+    assert asyncio.run(main.project_files(path["repo"], 40))["copies"] == [{"project": path["beside"], "session_count": 1}]
+
+
 def test_a_windows_path_in_a_codex_patch_is_not_cut_at_a_folder_starting_with_n():
     path = r"C:\Users\dev\new\next.md"
     plain = f"*** Begin Patch\n*** Update File: {path}\n@@\n-a\n+b\n*** End Patch"

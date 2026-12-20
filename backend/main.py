@@ -12198,14 +12198,39 @@ def _project_file_logs(project: str, sessions: List[Dict[str, Any]], limit: int)
     above = [s for s in sessions if project and s.get("project") and s["project"] != project
              and project.startswith(s["project"].rstrip("/") + "/")
              and s["agent"] in _tool_activity.SUPPORTED and s.get("usage_missing") != "transcript_gone"]
-    if not project or not (mine or above):
+    copies = _other_copies(project, sessions)
+    if not project or not (mine or above or copies):
         raise HTTPException(status_code=404, detail="No sessions in that project")
     readable, gone, other = _sessions_with_file_logs(mine)
     above.sort(key=lambda s: str(s.get("timestamp") or ""), reverse=True)
     logs, unreadable = _read_file_logs(readable[:limit] + above[:limit])
-    return {"logs": logs, "above": {s["id"] for s in above},
+    return {"logs": logs, "above": {s["id"] for s in above}, "copies": copies,
             "coverage": {"checked": len(logs), "total": len(readable) + len(above), "unreadable": unreadable,
                          "log_gone": gone, "other_agents": other}}
+
+
+def _copy_root(path: str) -> str:
+    """The working copy a folder is in: a worktree, or the repo's main folder."""
+    if _WORKTREE_PATH_RE.search(path):  # also when it has been deleted since
+        return path
+    return next((canonical_project(str(p)) for p in (Path(path), *Path(path).parents) if (p / ".git").exists()), path)
+
+
+def _other_copies(project: str, sessions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The other working copies of a project's repo that agents worked in, most
+    used first. A file there is another file, so its history is kept apart."""
+    if not project or _copy_root(project) != project:
+        return []
+    repo, found = canonical_project(canonical_repo(project)), {}
+    for s in sessions:
+        path = str(s.get("project") or "")
+        found[path] = found.get(path, 0) + 1
+    copies: Dict[str, int] = {}
+    for path, count in found.items():
+        root = _copy_root(path) if path and path != "unknown" else project
+        if root != project and canonical_project(canonical_repo(root)) == repo:
+            copies[root] = copies.get(root, 0) + count
+    return [{"project": p, "session_count": n} for p, n in sorted(copies.items(), key=lambda c: -c[1])]
 
 
 def _sessions_with_file_logs(sessions: List[Dict[str, Any]]) -> tuple:
@@ -12244,7 +12269,7 @@ async def project_files(project: str, limit: int = Query(default=40, ge=1, le=50
     def work():
         found = _project_file_logs(project, sessions, limit)
         rows = _file_activity.files(((s["id"], log) for s, log in found["logs"]), project)
-        return {"project": canonical_project(project), "files": rows[:1000], "file_count": len(rows), "coverage": found["coverage"]}
+        return {"project": canonical_project(project), "files": rows[:1000], "file_count": len(rows), "coverage": found["coverage"], "copies": found["copies"]}
     return await _asyncio.to_thread(work)
 
 
@@ -12267,7 +12292,7 @@ async def project_file_activity(project: str, path: str = Query(min_length=1, ma
                 rows.append({"id": s["id"], "agent": s["agent"], "title": s.get("display") or s.get("text"),
                              "timestamp": s.get("timestamp"), "parent_session_id": s.get("parent_session_id"),
                              "items": items[-_file_activity.MAX_ROWS:], "item_count": len(items)})
-        return {"project": canonical_project(project), "path": target, "sessions": rows, "coverage": found["coverage"]}
+        return {"project": canonical_project(project), "path": target, "sessions": rows, "coverage": found["coverage"], "copies": found["copies"]}
     return await _asyncio.to_thread(work)
 
 

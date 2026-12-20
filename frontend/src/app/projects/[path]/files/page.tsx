@@ -10,7 +10,7 @@ import { useResource } from "@/lib/api";
 import { CHECK_LABEL, STATE, commandFacts } from "@/lib/commands";
 import {
   UNCERTAIN, coverageNotes, fileHref, insideProject, itemHref,
-  type Coverage, type FileActivity, type FileItem, type FileSession, type ProjectFiles,
+  type Coverage, type FileActivity, type FileItem, type FileSession, type ProjectFiles, type WorkingCopy,
 } from "@/lib/fileActivity";
 import { useProject } from "../_lib/project-context";
 
@@ -32,6 +32,27 @@ function CoverageNote({ c, onAll }: { c: Coverage; onAll: () => void }) {
       <p>{coverageNotes(c).join(" ")}</p>
       {c.checked + c.unreadable < Math.min(c.total, 500) && <Button size="sm" onClick={onAll}>Look at older sessions too</Button>}
     </div>
+  );
+}
+
+const COPIES = 6;
+
+/** Work in a worktree is on files of its own, so it is linked to, never counted here. */
+function Copies({ copies = [], file }: { copies?: WorkingCopy[]; file?: string }) {
+  if (!copies.length) return null;
+  return (
+    <p className="max-w-[75ch] text-[12px] leading-5 text-[var(--tt-fg-muted)]">
+      Agents also worked in {copies.length === 1 ? "another working copy" : `${copies.length.toLocaleString()} other working copies`} of this repository, not counted here.{" "}
+      {file ? "See the same path in " : "See the files in "}
+      {copies.slice(0, COPIES).map((c, n) => (
+        <span key={c.project}>
+          {n > 0 && ", "}
+          <Link href={file ? fileHref(c.project, file) : `/projects/${encodeURIComponent(c.project)}/files`} title={c.project} className="text-[var(--tt-brand)] hover:underline">{c.project.split("/").pop()}</Link>
+          {` (${c.session_count.toLocaleString()} ${c.session_count === 1 ? "session" : "sessions"})`}
+        </span>
+      ))}
+      {copies.length > COPIES && ` and ${(copies.length - COPIES).toLocaleString()} more`}.
+    </p>
   );
 }
 
@@ -64,6 +85,7 @@ function FileList({ project, limit, onAll }: { project: string; limit: number; o
         Files that agents&apos; edit and read tools named, last changed first. Changes made by shell commands, by you or by other programs are not in this list.
       </p>
       <CoverageNote c={data.coverage} onAll={onAll} />
+      <Copies copies={data.copies} />
       {data.files.length === 0 ? (
         <Card><EmptyState icon={<FileText size={20} />} title="No files recorded" description="No edit or read tool call in these sessions names a file in this project. Files may still have been changed by shell commands." /></Card>
       ) : (
@@ -157,6 +179,7 @@ function OneFile({ project, file, limit, onAll }: { project: string; file: strin
         </p>
       </div>
       <CoverageNote c={data.coverage} onAll={onAll} />
+      <Copies copies={data.copies} file={path} />
       {unsure.length > 0 && (
         <dl className="space-y-1 text-[12px] leading-5 text-[var(--tt-fg-muted)]">
           {unsure.map((l) => <div key={l}><dt className="inline font-medium text-[var(--tt-warn-fg)]">{UNCERTAIN[l]!.label}</dt><dd className="inline"> means {UNCERTAIN[l]!.note}</dd></div>)}
