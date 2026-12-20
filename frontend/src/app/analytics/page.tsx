@@ -455,10 +455,10 @@ export default function AnalyticsPage() {
             <CardEyebrow>{agentData.length} agents</CardEyebrow>
           </CardHeader>
           <div className="grid grid-cols-2 gap-4 items-center h-72">
-            <div className="h-full">
+            <div className="mx-auto aspect-square w-full max-w-[176px]">
               <ResponsiveContainer width="100%" height="100%">
-                <RePieChart>
-                  <Pie data={agentData} innerRadius={56} outerRadius={84} paddingAngle={3} dataKey="value" stroke="none">
+                <RePieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
+                  <Pie data={agentData} innerRadius="63%" outerRadius="95%" paddingAngle={3} dataKey="value" stroke="none">
                     {agentData.map((a) => <Cell key={a.key} fill={a.color} />)}
                   </Pie>
                   <Tooltip
