@@ -237,7 +237,8 @@ def _write_backup(place: Path, kind: str, made_with: Optional[str], step: Callab
                     value = json.loads(source.read_text(encoding="utf-8"))
                 except ValueError as e:
                     raise BackupError(f"{file} cannot be read, so the backup would be incomplete.") from e
-                (partial / file).write_text(json.dumps(_without_secrets(value), indent=2), encoding="utf-8")
+                # aliases.json maps folders to names: a folder with "token" in its path is no secret.
+                (partial / file).write_text(json.dumps(value if file == "aliases.json" else _without_secrets(value), indent=2), encoding="utf-8")
             else:
                 shutil.copyfile(source, partial / file)
             files.append({"name": file})

@@ -75,6 +75,15 @@ def test_no_key_is_in_a_backup(home):
     assert path in [b["path"] for b in backup.found()]
 
 
+def test_a_project_name_survives_whatever_its_folder_is_called(home):
+    names = {"/home/dev/design-tokens": "Design", "/home/dev/keyboard": "Keys"}
+    (home / "aliases.json").write_text(json.dumps(names))
+    path = make()
+    (home / "aliases.json").write_text("{}")
+    assert restore(path)["error"] is None
+    assert json.loads((home / "aliases.json").read_text()) == names
+
+
 def test_damaged_newer_and_unlisted_backups_are_refused(home, tmp_path):
     from pathlib import Path
     path = Path(make())
