@@ -5,7 +5,8 @@ import { Check, Copy, ExternalLink, ZoomIn } from "lucide-react";
 import { Badge } from "@/components/ui";
 import FileHistoryLink from "@/components/files/FileHistoryLink";
 import BookmarkButton from "@/components/saved/BookmarkButton";
-import { STATE, commandFacts, type SessionCommand } from "@/lib/commands";
+import { STATE, commandFacts, editorUrl, type SessionCommand } from "@/lib/commands";
+import { privacyOn } from "@/lib/privacy";
 import type { TraceSpan } from "@/lib/traceTree/types";
 import {
   directAgents,
@@ -260,9 +261,9 @@ function CommandResult({ c }: { c: SessionCommand }) {
       )}
       {c.locations.length > 0 && (
         <div>
-          <div className="text-xs text-[var(--tt-fg-muted)]">Places named in the output. Select one to copy it.</div>
+          <div className="text-xs text-[var(--tt-fg-muted)]">Places named in the output. Select one to open it.</div>
           <ul className="mt-1.5 flex flex-col items-start gap-1">
-            {c.locations.map((l) => <li key={`${l.path}:${l.line}`} className="max-w-full"><CopyLocation text={`${l.path}:${l.line}`} /></li>)}
+            {c.locations.map((l) => <li key={`${l.path}:${l.line}`} className="max-w-full"><Location text={`${l.path}:${l.line}`} href={privacyOn() ? null : editorUrl(l.path, l.line, c.cwd)} /></li>)}
           </ul>
         </div>
       )}
@@ -270,18 +271,22 @@ function CommandResult({ c }: { c: SessionCommand }) {
   );
 }
 
-function CopyLocation({ text }: { text: string }) {
+function Location({ text, href }: { text: string; href: string | null }) {
   const [copied, setCopied] = useState(false);
   return (
-    <button
-      type="button"
-      onClick={() => navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {})}
-      className="inline-flex max-w-full items-center gap-1.5 rounded text-left font-mono text-xs text-[var(--tt-brand)] hover:underline"
-    >
-      {copied ? <Check size={12} className="shrink-0" /> : <Copy size={12} className="shrink-0" />}
-      <span className="break-all">{text}</span>
+    <span className="inline-flex max-w-full items-center gap-1 font-mono text-xs">
+      {href ? <a href={href} title="Open in your editor" className="break-all rounded text-[var(--tt-brand)] hover:underline">{text}</a> : <span className="break-all text-[var(--tt-fg)]">{text}</span>}
+      <button
+        type="button"
+        onClick={() => navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {})}
+        title="Copy"
+        aria-label={`Copy ${text}`}
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--tt-fg-muted)] hover:text-[var(--tt-fg)]"
+      >
+        {copied ? <Check size={12} /> : <Copy size={12} />}
+      </button>
       <span className="sr-only" aria-live="polite">{copied ? "Copied" : ""}</span>
-    </button>
+    </span>
   );
 }
 

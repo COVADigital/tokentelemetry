@@ -56,5 +56,14 @@ export function commandFacts(c: Pick<SessionCommand, "exit_code" | "counts" | "s
   return parts.join(" · ");
 }
 
+/** Opens a place in VS Code. Null when the log does not say which folder a relative path is in. */
+export function editorUrl(path: string, line: number, cwd: string | null): string | null {
+  const slashed = (s: string) => s.replace(/\\/g, "/");
+  const absolute = (s: string) => /^([A-Za-z]:)?\//.test(s);
+  const p = slashed(path), dir = slashed(cwd ?? "").replace(/\/+$/, "");
+  const full = absolute(p) ? p : cwd && absolute(`${dir}/`) ? `${dir}/${p.replace(/^\.\//, "")}` : null;
+  return full && `vscode://file/${encodeURI(full.replace(/^\//, "")).replace(/#/g, "%23").replace(/\?/g, "%3F")}:${line}`;
+}
+
 /** URL `span` value for a record named by the agent's own id. */
 export const refSpan = (ref: string) => `ref:${ref}`;
