@@ -13,7 +13,7 @@ import SourceBadge from "@/components/SourceBadge";
 import { pluginUsage, sessionUsage, type SessionUsage, type SessionUsageFields, type UsageRow } from "@/lib/sessionUsage";
 import CopilotSourceBadge from "@/components/CopilotSourceBadge";
 import AntigravitySourceBadge from "@/components/AntigravitySourceBadge";
-import { USAGE_MISSING_REASON, type UsageMissing } from "@/lib/usageMissing";
+import { guessedPriceNote, USAGE_MISSING_REASON, type UsageMissing } from "@/lib/usageMissing";
 import SummaryPanel from "@/components/summarizer/SummaryPanel";
 import SessionLinksPanel from "@/components/SessionLinksPanel";
 import { apiFetch, artifactUrl, useResource } from "@/lib/api";
@@ -65,6 +65,7 @@ interface PublishedArtifact {
 interface Session extends SessionUsageFields {
   id: string;
   usage_missing?: UsageMissing | null;
+  guessed_prices?: string[];
   agent: string;
   project: string;
   timestamp: string;
@@ -1275,12 +1276,14 @@ export default function SessionDetailPage() {
                   />
                 )}
                 {agent !== "hermes" && sessionInfo?.cost != null && (
-                   <StatPill
-                     icon={<DollarSign size={11} />}
-                     label={sessionInfo.cost_source === "reported" ? "Cost" : "API equiv."}
-                     value={partlyRead ? `${formatCost(sessionInfo.cost)}+` : formatCost(sessionInfo.cost)}
-                     tone="amber"
-                   />
+                   <span title={guessedPriceNote(sessionInfo.guessed_prices) ?? undefined}>
+                     <StatPill
+                       icon={<DollarSign size={11} />}
+                       label={sessionInfo.cost_source === "reported" ? "Cost" : sessionInfo.guessed_prices ? "Rough guess" : "API equiv."}
+                       value={partlyRead ? `${formatCost(sessionInfo.cost)}+` : formatCost(sessionInfo.cost)}
+                       tone="amber"
+                     />
+                   </span>
                  )}
               </div>
           </div>

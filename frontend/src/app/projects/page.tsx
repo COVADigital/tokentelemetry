@@ -93,7 +93,7 @@ export default function ProjectsPage() {
   // Restore scroll position when data fetch is complete
   useScrollState("key_projects_page", !loading);
 
-  const usageNote = missingUsageNote(projects.reduce((n, p) => n + (p.usage_missing_count ?? 0), 0));
+  const usageNote = missingUsageNote(projects.reduce((n, p) => n + (p.usage_missing_count ?? 0), 0), projects.reduce((n, p) => n + p.session_count, 0));
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim();

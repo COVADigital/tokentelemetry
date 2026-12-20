@@ -11,7 +11,7 @@ import {
 import { useResource } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatCost, formatTokens } from "@/lib/format";
-import { knownTotal, missingUsageNote } from "@/lib/usageMissing";
+import { guessedPriceNote, knownTotal, missingUsageNote } from "@/lib/usageMissing";
 import { Card, AgentBadge } from "@/components/ui";
 import { type BudgetStatus, budgetTone } from "@/lib/budgets";
 import { ProjectProvider, type ProjectData, type SessionRow } from "./_lib/project-context";
@@ -56,7 +56,8 @@ export default function ProjectShellLayout({ children }: { children: React.React
   const projectName = projectBasename(decodedPath) || "Unknown Project";
   const totalTokens = sessions.reduce((sum, s) => sum + (s.tokens?.total ?? 0) + (s.tokens?.delegated_total ?? 0), 0);
   const usageMissing = sessions.filter((s) => s.usage_missing).length;
-  const usageNote = missingUsageNote(usageMissing);
+  const usageNote = missingUsageNote(usageMissing, sessions.length);
+  const priceNote = guessedPriceNote([...new Set(sessions.flatMap((s) => s.guessed_prices ?? []))]);
   const totalCost = sessions.reduce((sum, s) => sum + (s.cost ?? 0) + (s.delegated_cost ?? 0), 0);
   const subagents = (project?.configured_subagent_count ?? 0) + (project?.subagent_count ?? 0);
   const plansCount = project?.plans?.length ?? 0;
@@ -149,6 +150,7 @@ export default function ProjectShellLayout({ children }: { children: React.React
             </div>
           </div>
           {usageNote && <p className="mt-3 text-[12px] leading-relaxed text-[var(--tt-fg-muted)]">{usageNote}</p>}
+          {priceNote && <p className="mt-1 text-[12px] leading-relaxed text-[var(--tt-fg-muted)]">{priceNote}</p>}
         </Card>
 
         {/* Worktrees of this repo: navigation + aggregated metrics.

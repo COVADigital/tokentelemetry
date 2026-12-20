@@ -44,6 +44,7 @@ export interface SessionRow {
   tokens?: { input: number; output: number; cached: number; total: number; delegated_total?: number };
   cost?: number | null;
   usage_missing?: UsageMissing | null;
+  guessed_prices?: string[];
   /* Delegation & ecosystem telemetry (see DESIGN.md) */
   delegation?: {
     supported: boolean;

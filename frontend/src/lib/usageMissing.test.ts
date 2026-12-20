@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { knownTotal, missingUsageNote } from "./usageMissing";
+import { guessedPriceNote, knownTotal, missingUsageNote } from "./usageMissing";
 
 const f = (n: number) => `${n}t`;
 
@@ -16,4 +16,14 @@ test("the note appears only when something is missing", () => {
   assert.equal(missingUsageNote(undefined), null);
   assert.match(missingUsageNote(1) ?? "", /^1 session has /);
   assert.match(missingUsageNote(214) ?? "", /^214 sessions have /);
+  assert.equal(missingUsageNote(0, 10), null);
+  assert.match(missingUsageNote(2, 10) ?? "", /^Token counts are complete for 8 of 10 sessions, /);
+  assert.match(missingUsageNote(3, 3) ?? "", /^3 sessions have /);
+});
+
+test("a guessed price names its models", () => {
+  assert.equal(guessedPriceNote([]), null);
+  assert.equal(guessedPriceNote(undefined), null);
+  assert.match(guessedPriceNote(["new-one"]) ?? "", /for new-one, so the cost shown for it /);
+  assert.match(guessedPriceNote(["a", "b", "c", "d", "e"]) ?? "", /for a, b, c and 2 more, so the cost shown for them /);
 });

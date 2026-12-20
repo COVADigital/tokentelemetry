@@ -10196,7 +10196,7 @@ def _scan_sessions_sync():
 # and asyncio.to_thread keeps the event loop free while we scan.
 import asyncio as _asyncio
 import time as _time
-from pricing import calculate_cost, PRICING, PRICING_UPDATED, PRICING_OVERLAY_UPDATED
+from pricing import calculate_cost, price_guessed, PRICING, PRICING_UPDATED, PRICING_OVERLAY_UPDATED
 import logging as _logging
 
 _log = _logging.getLogger("tokentelemetry.cache")
@@ -10380,12 +10380,29 @@ def _report_harness_scan(data: List[Dict[str, Any]]) -> None:
         pass
 
 
+def _guessed_prices(s: Dict[str, Any]) -> List[str]:
+    """Models in a session whose cost uses the general rate, because their price
+    is not known. Only for the agents priced straight from the table by model."""
+    if s.get("agent") not in ("claude", "codex"):
+        return []
+    costs = {m: d.get("cost") for m, d in (s.get("delegated_by_model") or {}).items()}
+    if s.get("cost") and s.get("cost_source") != "reported":
+        costs[s.get("model") or f"{s['agent']} (unknown)"] = s["cost"]
+    provider = s.get("provider") or s.get("_provider")
+    return sorted(m for m, cost in costs.items()
+                  if cost and price_guessed(m, provider, s.get("endpoint"), s.get("billing_mode")))
+
+
 def _scan_sessions_reporting():
     """One scan plus the logs it had to skip. Issues are per thread, so this
     whole function runs on the scan's worker."""
     collection_health.begin()
     try:
         data = _scan_sessions_sync()
+        for s in data:
+            guessed = _guessed_prices(s)
+            if guessed:
+                s["guessed_prices"] = guessed
     finally:
         issues = collection_health.take()
     return data, issues, _list_available_agents()
@@ -15745,6 +15762,7 @@ async def get_analytics(
             "cache_hit_pct": _cache_hit_pct(total_input, total_cache_reads),
         },
         "usage_missing_count": sum(missing_by_agent.values()),
+        "guessed_prices": sorted({m for s in sessions for m in s.get("guessed_prices") or []}),
         "coverage": history_store.coverage(),
         "granularity": granularity,
         "pricing_updated": PRICING_UPDATED,
