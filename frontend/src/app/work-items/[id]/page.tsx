@@ -9,9 +9,10 @@ import { AgentBadge, Badge, Button, Card, Dialog, EmptyState, PageHeader, Sectio
 import SessionPicker from "@/components/work/SessionPicker";
 import { useResource } from "@/lib/api";
 import { bookmarkHref, type Bookmark } from "@/lib/bookmarks";
+import { coverageNotes, fileHref, insideProject } from "@/lib/fileActivity";
 import { CHECK_LABEL, STATE, commandFacts, refSpan, type SessionCommands } from "@/lib/commands";
 import { projectBasename } from "@/lib/paths";
-import { completeness, costText, deleteWorkItem, removeSession, tokensText, updateWorkItem, usageText, type WorkItem, type WorkSession } from "@/lib/workItems";
+import { completeness, costText, deleteWorkItem, removeSession, tokensText, updateWorkItem, usageText, type WorkFiles, type WorkItem, type WorkSession } from "@/lib/workItems";
 
 export default function WorkItemPage() {
   const id = Number(useParams().id);
@@ -91,6 +92,8 @@ export default function WorkItemPage() {
         )}
       </Section>
 
+      {item.sessions.length > 0 && <ChangedFiles key={item.sessions.map((s) => s.id).join()} id={id} />}
+
       {saved.length > 0 && (
         <Section title="Saved from these sessions">
           <Card padding="none">
@@ -118,6 +121,65 @@ export default function WorkItemPage() {
         </Dialog>
       )}
     </div>
+  );
+}
+
+const FILE_STEP = 20;
+
+function ChangedFiles({ id }: { id: number }) {
+  const { data, error, refetch } = useResource<WorkFiles>(`/work-items/${id}/files`);
+  return (
+    <Section title="Changed files">
+      {!data ? (error ? (
+        <Card className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[13px] text-[var(--tt-danger-fg)]">The files could not be worked out from the logs.</p>
+          <Button size="sm" onClick={refetch}>Try again</Button>
+        </Card>
+      ) : <Skeleton className="h-32 w-full" />) : (
+        <div className="space-y-3">
+          <p className="max-w-[75ch] text-[12px] leading-5 text-[var(--tt-fg-muted)]">
+            Files that agents&apos; edit tools changed in these sessions. Changes by shell commands, by you or by other programs are not in this list. {coverageNotes(data.coverage).join(" ")}
+          </p>
+          {data.projects.length === 0
+            ? <Card><EmptyState className="py-10" title="No changed files recorded" description="No edit in these sessions names a file. Files may still have been changed by shell commands." /></Card>
+            : data.projects.map((p) => <ProjectFileList key={p.project ?? ""} {...p} />)}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function ProjectFileList({ project, files, file_count }: WorkFiles["projects"][number]) {
+  const [shown, setShown] = useState(FILE_STEP);
+  return (
+    <Card padding="none" className="overflow-hidden">
+      <h3 className="flex items-baseline justify-between gap-3 px-5 py-3 text-[13px] font-semibold text-[var(--tt-fg)]">
+        <span className="truncate" title={project ?? undefined}>{project ? projectBasename(project) : "Outside your projects"}</span>
+        <span className="tabular shrink-0 text-[12px] font-normal text-[var(--tt-fg-muted)]">{file_count.toLocaleString()} {file_count === 1 ? "file" : "files"}</span>
+      </h3>
+      <ul className="divide-y divide-[var(--tt-border)] border-t border-[var(--tt-border)]">
+        {files.slice(0, shown).map((f) => {
+          const path = project ? insideProject(project, f.path) : f.path;
+          const times = f.changed + f.unconfirmed;
+          return (
+            <li key={f.path} className="flex items-baseline justify-between gap-4 px-5 py-2 text-[12px]">
+              {project
+                ? <Link href={fileHref(project, f.path)} title={path} className="min-w-0 truncate font-mono text-[var(--tt-brand)] hover:underline">{path}</Link>
+                : <span title={path} className="min-w-0 truncate font-mono text-[var(--tt-fg-muted)]">{path}</span>}
+              <span className="tabular shrink-0 text-[var(--tt-fg-muted)]">
+                {times.toLocaleString()} {times === 1 ? "change" : "changes"}{f.unconfirmed > 0 && `, ${f.unconfirmed.toLocaleString()} unclear`}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {(files.length > shown || (file_count > files.length && shown >= files.length)) && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-[var(--tt-border)] px-5 py-3">
+          {files.length > shown && <Button size="sm" onClick={() => setShown((n) => n + 100)}>Show more</Button>}
+          <span className="text-[12px] text-[var(--tt-fg-muted)]">{Math.min(shown, files.length).toLocaleString()} of {file_count.toLocaleString()} shown</span>
+        </div>
+      )}
+    </Card>
   );
 }
 

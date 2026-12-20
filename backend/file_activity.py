@@ -135,14 +135,15 @@ def for_file(log: Dict[str, List[Dict[str, Any]]], target: str) -> List[Dict[str
     return sorted(rows, key=lambda r: str(r["at"] or ""))
 
 
-def files(logs: Iterable[tuple], project: str) -> List[Dict[str, Any]]:
-    """Files in the project that tool calls changed or read, last touched first.
+def files(logs: Iterable[tuple], project: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Files that tool calls changed or read, last touched first: those in the
+    project, or every one without it.
     ``logs`` is (session id, collected log). A change without a recorded result
     is counted as unconfirmed."""
     out: Dict[str, Dict[str, Any]] = {}
     for session_id, log in logs:
         for t in log["touched"]:
-            if t["state"] == "failed" or not inside(project, t["path"]):
+            if t["state"] == "failed" or (project and not inside(project, t["path"])):
                 continue
             f = out.setdefault(_same(t["path"]), {"path": t["path"], "changed": 0, "unconfirmed": 0, "read": 0, "last_at": None, "last_changed_at": None, "ids": set()})
             f["unconfirmed" if t["state"] != "done" and t["action"] == "changed" else t["action"]] += 1
@@ -152,3 +153,12 @@ def files(logs: Iterable[tuple], project: str) -> List[Dict[str, Any]]:
                 f["last_changed_at"] = max(filter(None, (f["last_changed_at"], t["at"])), default=None, key=str)
     rows = sorted(out.values(), key=lambda f: str(f["last_changed_at"] or ""), reverse=True)
     return [{**{k: v for k, v in f.items() if k != "ids"}, "sessions": len(f["ids"])} for f in rows]
+
+
+def home(path: str, *projects: Iterable[str]) -> Optional[str]:
+    """The project a file is in: the closest folder from the first list that has one."""
+    for some in projects:
+        found = [p for p in some if p and inside(p, path)]
+        if found:
+            return max(found, key=len)
+    return None

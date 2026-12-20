@@ -12134,28 +12134,40 @@ def _project_file_logs(project: str, sessions: List[Dict[str, Any]], limit: int)
              and s["agent"] in _tool_activity.SUPPORTED and s.get("usage_missing") != "transcript_gone"]
     if not project or not (mine or above):
         raise HTTPException(status_code=404, detail="No sessions in that project")
+    readable, gone, other = _sessions_with_file_logs(mine)
+    above.sort(key=lambda s: str(s.get("timestamp") or ""), reverse=True)
+    logs, unreadable = _read_file_logs(readable[:limit] + above[:limit])
+    return {"logs": logs, "above": {s["id"] for s in above},
+            "coverage": {"checked": len(logs), "total": len(readable) + len(above), "unreadable": unreadable,
+                         "log_gone": gone, "other_agents": other}}
+
+
+def _sessions_with_file_logs(sessions: List[Dict[str, Any]]) -> tuple:
+    """Those whose log can be read for files, newest first, how many logs are
+    gone, and how many sessions are by agents that are not read for this."""
     readable: List[Dict[str, Any]] = []
     other: Dict[str, int] = {}
     gone = 0
-    for s in mine:
+    for s in sessions:
         if s.get("usage_missing") == "transcript_gone":
             gone += 1
         elif s["agent"] not in _tool_activity.SUPPORTED:
             other[s["agent"]] = other.get(s["agent"], 0) + 1
         else:
             readable.append(s)
-    for some in (readable, above):
-        some.sort(key=lambda s: str(s.get("timestamp") or ""), reverse=True)
+    readable.sort(key=lambda s: str(s.get("timestamp") or ""), reverse=True)
+    return readable, gone, other
+
+
+def _read_file_logs(sessions: List[Dict[str, Any]]) -> tuple:
     logs, unreadable = [], 0
-    for s in readable[:limit] + above[:limit]:
+    for s in sessions:
         try:
             logs.append((s, _file_log(s["id"], s["agent"])))
         except Exception:
             _log.warning("could not read a session for file activity", exc_info=True)
             unreadable += 1
-    return {"logs": logs, "above": {s["id"] for s in above},
-            "coverage": {"checked": len(logs), "total": len(readable) + len(above), "unreadable": unreadable,
-                         "log_gone": gone, "other_agents": other}}
+    return logs, unreadable
 
 
 @app.get("/projects/files")
@@ -12363,6 +12375,34 @@ def _describe_work_item(item: Dict[str, Any], sessions: List[Dict[str, Any]]) ->
 async def list_work_items():
     sessions = await _known_sessions()
     return await _asyncio.to_thread(lambda: [_describe_work_item(i, sessions) for i in _workbench.work_items()])
+
+
+@app.get("/work-items/{item_id}/files")
+async def work_item_files(item_id: int):
+    """Files that edit tools changed in the item's sessions, by project. The log
+    says what was changed at some time, not what still differs."""
+    sessions = await _known_sessions()
+
+    def work():
+        item = next((i for i in _workbench.work_items() if i["id"] == item_id), None)
+        if item is None:
+            raise HTTPException(status_code=404, detail="No such work item")
+        live = {s["id"]: s for s in sessions}
+        ids = _workbench.with_subagent_sessions([m["session_id"] for m in item["members"]], sessions)
+        found = [live[i] for i in ids if i in live]
+        # shortcut: the newest 100 sessions, page through them if a work item ever has more.
+        readable, gone, other = _sessions_with_file_logs(found)
+        logs, unreadable = _read_file_logs(readable[:100])
+        rows = [f for f in _file_activity.files((s["id"], log) for s, log in logs) if f["changed"] or f["unconfirmed"]]
+        own, known = {s.get("project") for s in found}, {s.get("project") for s in sessions}
+        groups: Dict[Optional[str], List[Dict[str, Any]]] = {}
+        for f in rows:
+            groups.setdefault(_file_activity.home(f["path"], own, known), []).append(f)
+        return {"projects": [{"project": p, "files": some[:300], "file_count": len(some)}
+                             for p, some in sorted(groups.items(), key=lambda g: (g[0] is None, -len(g[1])))],
+                "coverage": {"checked": len(logs), "total": len(readable), "unreadable": unreadable,
+                             "log_gone": gone + len(ids) - len(found), "other_agents": other}}
+    return await _asyncio.to_thread(work)
 
 
 @app.post("/work-items")

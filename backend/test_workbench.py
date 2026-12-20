@@ -129,3 +129,30 @@ def closing_members():
         yield conn.execute("SELECT count(*) FROM work_item_sessions").fetchone()[0]
     finally:
         conn.close()
+
+
+def test_work_item_files_are_grouped_by_project(home, monkeypatch):
+    import file_activity
+    live = [{"id": "a", "agent": "codex", "project": "C:/w/app", "timestamp": "2"}, {"id": "a1", "agent": "codex", "project": "C:/w/app", "parent_session_id": "a", "timestamp": "3"},
+            {"id": "g", "agent": "gemini", "project": "C:/w/app"}, {"id": "elsewhere", "agent": "claude", "project": "C:/w/api"}, {"id": "root", "agent": "claude", "project": "C:/w"}]
+
+    async def sessions(*a, **k):
+        return live
+    monkeypatch.setattr(main, "get_sessions_cached", sessions)
+
+    def touched(path, action="changed", state="done"):
+        return {"path": path, "action": action, "state": state, "at": "2026"}
+    logs = {"a": [touched("C:/w/app/x.ts"), touched("C:/w/app/read.ts", "read"), touched("C:/w/api/y.py"), touched("C:/w/app/no.ts", state="failed")],
+            "a1": [touched("C:/w/app/x.ts"), touched("D:/tmp/z.txt", state="no_result")]}
+    monkeypatch.setattr(main, "_file_log", lambda i, agent: {"touched": logs[i], "commands": []})
+    item = main.create_work_item(main.WorkItemIn(title="t"))["id"]
+    for sid, agent in (("a", "codex"), ("g", "gemini")):
+        asyncio.run(main.add_work_item_session(item, main.WorkItemSessionIn(session_id=sid, agent=agent)))
+    got = asyncio.run(main.work_item_files(item))
+    assert [(p["project"], [(f["path"], f["changed"], f["unconfirmed"], f["sessions"]) for f in p["files"]]) for p in got["projects"]] == [
+        ("C:/w/app", [("C:/w/app/x.ts", 2, 0, 2)]), ("C:/w/api", [("C:/w/api/y.py", 1, 0, 1)]), (None, [("D:/tmp/z.txt", 0, 1, 1)])]
+    assert got["coverage"] == {"checked": 2, "total": 2, "unreadable": 0, "log_gone": 0, "other_agents": {"gemini": 1}}
+    live.pop(0)  # the agent deleted its log
+    assert asyncio.run(main.work_item_files(item))["coverage"]["log_gone"] == 1
+    with pytest.raises(HTTPException):
+        asyncio.run(main.work_item_files(item + 1))

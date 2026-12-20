@@ -1,6 +1,7 @@
 // Work items: sessions the user grouped under one task, with combined usage.
 
 import { api } from "./api";
+import type { Coverage, ProjectFile } from "./fileActivity";
 import { formatCost, formatTokens } from "./format";
 import { knownTotal } from "./usageMissing";
 
@@ -36,6 +37,9 @@ export interface WorkItem {
   sessions: WorkSession[];
   usage: WorkUsage;
 }
+
+/** Files the item's sessions changed, from GET /work-items/{id}/files. `project` is null for files in none of the known projects. */
+export interface WorkFiles { projects: { project: string | null; files: ProjectFile[]; file_count: number }[]; coverage: Coverage }
 
 const send = <T>(path: string, method: string, body?: unknown) =>
   api<T>(path, { method, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
