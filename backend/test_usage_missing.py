@@ -111,3 +111,22 @@ def test_analytics_counts_partly_read_sessions_per_agent(monkeypatch):
     data = asyncio.run(main.get_analytics(from_=None, to=None, granularity="day", agents=[], models=[], projects=[]))
     assert data["usage_missing_count"] == 1
     assert {a: v["usage_missing_count"] for a, v in data["by_agent"].items()} == {"claude": 1, "codex": 0}
+
+
+def _cursor(env, *rows):
+    log = env / ".cursor" / "projects" / "p" / "agent-transcripts" / "c1" / "c1.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("".join(json.dumps({"role": role, "message": message}) + "\n" for role, message in rows), encoding="utf-8")
+    return next(s for s in main._scan_sessions_sync() if s["agent"] == "cursor")
+
+
+def test_an_agent_that_answers_without_counts_is_unknown(scan_env):
+    # Cursor never writes token counts.
+    asked, answered = ("user", {"content": "hi"}), ("assistant", {"content": [{"type": "text", "text": "hello"}]})
+    s = _cursor(scan_env, asked, answered)
+    assert (s["usage_missing"], s["cost"], s["tokens"]["total"]) == ("not_recorded", None, 0)
+    assert "_replied" not in s
+    s = _cursor(scan_env, asked)
+    assert (s.get("usage_missing"), s["cost"]) == (None, 0.0), "no answer yet is a real zero"
+    s = _cursor(scan_env, asked, ("assistant", {"model": "gpt-5", "usage": {"input_tokens": 9}, "content": []}))
+    assert (s.get("usage_missing"), s["tokens"]["total"]) == (None, 9)

@@ -9458,7 +9458,7 @@ def _scan_sessions_sync():
                         sid = cf.stem; mcp_tools = []; has_plan = False; first_msg = ""; plans = []
                         tokens = {"input": 0, "output": 0, "cached": 0, "total": 0}
                         project_path = "unknown"; last_ts = _file_mtime_utc(cf); model = None
-                        artifacts = []; tool_counts = {}; q_skill_counts = {}
+                        artifacts = []; tool_counts = {}; q_skill_counts = {}; replied = False
                         with open(cf, "r", encoding="utf-8", errors="replace") as f:
                             for line in f:
                                 try:
@@ -9469,6 +9469,7 @@ def _scan_sessions_sync():
                                         if not first_msg and isinstance(txt, str): first_msg = txt
                                         if isinstance(txt, str) and "/plan" in txt: has_plan = True
                                     if data.get("type") == "assistant":
+                                        replied = True
                                         if data.get("message", {}).get("model") and not model:
                                             model = data["message"]["model"]
                                         usage = data.get("message", {}).get("usage", {})
@@ -9500,6 +9501,7 @@ def _scan_sessions_sync():
                         tokens["total"] = tokens["input"] + tokens["output"] + tokens["cached"]
                         tokens["cost"] = calculate_cost(model, tokens["input"], tokens["output"], tokens.get("_cached_sum", tokens["cached"]), cache_creation_tokens=tokens.get("cache_creation", 0), cache_creation_1h_tokens=tokens.get("cache_creation_1h", 0), at=last_ts)
                         _q_sess = {"id": sid, "agent": "qwen", "project": project_path, "timestamp": last_ts, "display": first_msg[:100], "tokens": tokens, "mcp_tools": mcp_tools, "has_plan": has_plan, "plans": plans, "model": model, "artifacts": artifacts, "cost": tokens["cost"]}
+                        _q_sess["_replied"] = replied
                         _attach_tool_usage(_q_sess, tool_counts, q_skill_counts)
                         sessions.append(_q_sess)
                     except Exception as _err: collection_health.note("qwen", cf, _err); continue
@@ -9573,6 +9575,7 @@ def _scan_sessions_sync():
                                 has_plan = False
                                 plans = []
                                 model = None
+                                replied = False
                                 with open(cf, "r", encoding="utf-8", errors="replace") as f:
                                     for line in f:
                                         try:
@@ -9586,6 +9589,7 @@ def _scan_sessions_sync():
                                             elif isinstance(c, str):
                                                 first_msg = c
                                         if data.get("role") == "assistant":
+                                            replied = True
                                             if msg.get("model") and not model: model = msg.get("model")
                                             usage = msg.get("usage", {}) if isinstance(msg.get("usage"), dict) else {}
                                             cr = usage.get("cache_read_input_tokens", 0) or 0
@@ -9625,6 +9629,7 @@ def _scan_sessions_sync():
                                 delegation = {"supported": True, "tokens_recorded": False,
                                               "spawn_count": max(spawn_count, len(subagents))}
                                 _c_sess = {"id": sid, "agent": "cursor", "project": project_path, "timestamp": mtime, "display": first_msg[:100], "tokens": tokens, "mcp_tools": mcp_tools, "subagents": subagents, "has_plan": has_plan, "plans": plans, "model": model, "artifacts": artifacts, "cost": tokens["cost"], "delegation": delegation}
+                                _c_sess["_replied"] = replied
                                 _attach_tool_usage(_c_sess, tool_counts)
                                 sessions.append(_c_sess)
                             except Exception as _err: collection_health.note("cursor", cf, _err); continue
@@ -10170,6 +10175,14 @@ def _scan_sessions_sync():
     # still "supported", just not scanned yet.
     for s in sessions:
         s.setdefault("delegation", {"supported": s.get("agent") in _DELEGATION_CAPABLE_AGENTS})
+
+    # The agent answered or used a tool, but its log holds no token counts (Cursor
+    # never writes any): unknown usage, not zero tokens and $0.
+    for s in sessions:
+        answered = s.pop("_replied", False) or s.get("tool_counts")
+        if answered and not s.get("usage_missing") and not s["tokens"].get("total"):
+            s["usage_missing"], s["cost"] = "not_recorded", None
+            s["tokens"].pop("cost", None)
 
     # Loop lifecycle: recompute active/expired/cancelled from now() for every
     # loop session (raw facts were parsed above; liveness is never cached).
