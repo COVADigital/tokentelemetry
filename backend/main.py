@@ -16058,7 +16058,7 @@ def _collect_memory(project: Optional[Path]) -> List[dict]:
                 agent = _MEMORY_FILENAMES.get(fn)
                 if agent:
                     add(Path(dirpath) / fn, "project", agent,
-                        name=str(rel / fn) if depth else None)
+                        name=(rel / fn).as_posix() if depth else None)
     except OSError:
         pass
     return out
