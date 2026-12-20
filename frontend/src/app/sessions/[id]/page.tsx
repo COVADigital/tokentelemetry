@@ -440,7 +440,7 @@ export default function SessionDetailPage() {
           const evts = normalizeTraceEvents(agent, data);
           const rawList = Array.isArray(data) ? data : (data?.messages || []);
           setRawEvents(rawList);
-          setLoadedKey(Array.isArray(data) ? `${agent}:${id}` : "");
+          setLoadedKey(Array.isArray(data) || data?.error === "Not found" ? `${agent}:${id}` : "");
           setEvents(evts);
           setPlaybackIndex(evts.length);
           setRevealedCount(evts.length);
@@ -949,6 +949,7 @@ export default function SessionDetailPage() {
     setPlaybackIndex(grown);
     setRevealedCount(grown);
   }, () => setReading((n) => n + 1));
+  const waiting = loadedKey === `${agent}:${id}` && rawEvents.length === 0 && (agent === "claude" || agent === "codex");
   // Totals and checks follow at most once a minute: they take a look at every session.
   const totalsAt = useRef(0);
   const refetchCommands = useRef(commandsRes.refetch);
@@ -1353,6 +1354,15 @@ export default function SessionDetailPage() {
             <Skeleton className="h-24 w-full" />
           </div>
           <span className="text-[11px] uppercase tracking-[0.18em] text-[var(--tt-fg-dim)]">Loading session trace…</span>
+        </div>
+      ) : waiting ? (
+        <div role="status" className="flex-1 flex items-center justify-center p-12">
+          <div className="max-w-md space-y-2 text-center">
+            <h2 className="text-[15px] font-semibold text-[var(--tt-fg)]">Waiting for session data</h2>
+            <p className="text-[13px] leading-relaxed text-[var(--tt-fg-muted)]">
+              {agent === "claude" ? "Claude Code" : "Codex"} has logged nothing for this session yet. A new one starts its log with your first message, and this page fills in by itself. If the session is older, its log is gone.
+            </p>
+          </div>
         </div>
       ) : events.length === 0 && !showTrace ? (
         <div className="flex-1 flex items-center justify-center p-12">

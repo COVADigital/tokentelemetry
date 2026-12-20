@@ -24,7 +24,7 @@ export default function RunningNow({ project }: { project?: string }) {
       <span className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 break-words text-[14px] leading-5 text-[var(--tt-fg)] sm:line-clamp-1">
-            {s.title || (s.has_page ? "No message content" : "No messages saved yet")}
+            {s.title || (s.has_page ? "No message content" : "Waiting for session data")}
           </span>
           <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[var(--tt-fg-muted)]">
             <AgentBadge agent={s.agent} />
@@ -37,10 +37,9 @@ export default function RunningNow({ project }: { project?: string }) {
           <span className="tabular text-[12px] text-[var(--tt-fg-muted)] sm:w-24">{howLong(s)}</span>
         </span>
       </span>
-      <ChevronRight size={14} aria-hidden className={s.has_page ? "shrink-0 text-[var(--tt-fg-dim)]" : "invisible shrink-0"} />
+      <ChevronRight size={14} aria-hidden className="shrink-0 text-[var(--tt-fg-dim)]" />
     </>
   );
-  const rowClass = "flex items-center gap-3 px-5 py-3";
 
   return (
     <Section
@@ -61,14 +60,12 @@ export default function RunningNow({ project }: { project?: string }) {
             <ul className="divide-y divide-[var(--tt-border)]">
               {sessions.map((s) => (
                 <li key={`${s.agent}-${s.id}`}>
-                  {s.has_page ? (
-                    <Link
-                      href={`/sessions/${encodeURIComponent(s.id)}?agent=${s.agent}&from=${encodeURIComponent(pathname)}`}
-                      className={`${rowClass} transition-colors hover:bg-[var(--tt-raised)] focus-visible:-outline-offset-2!`}
-                    >
-                      {row(s)}
-                    </Link>
-                  ) : <div className={rowClass}>{row(s)}</div>}
+                  <Link
+                    href={`/sessions/${encodeURIComponent(s.id)}?agent=${s.agent}&from=${encodeURIComponent(pathname)}`}
+                    className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-[var(--tt-raised)] focus-visible:-outline-offset-2!"
+                  >
+                    {row(s)}
+                  </Link>
                 </li>
               ))}
             </ul>

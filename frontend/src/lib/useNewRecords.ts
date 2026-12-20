@@ -30,6 +30,7 @@ export function useNewRecords(id: string, agent: string | null, count: number | 
         const { count, onNew, onReplaced } = latest.current;   // one render's, so the new ones go after what it counted
         const after = count ?? 0;
         const res = await apiFetch(`/sessions/${encodeURIComponent(id)}/new?agent=${agent}&after=${after}`);
+        if (res.status === 404 && after === 0) return;   // nothing logged yet
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const { total, events } = await res.json();
         if (stopped) return;
