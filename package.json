@@ -62,11 +62,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/VasiHemanth/tokentelemetry.git"
+    "url": "https://github.com/COVADigital/tokentelemetry.git"
   },
   "homepage": "https://tokentelemetry.com",
   "bugs": {
-    "url": "https://github.com/VasiHemanth/tokentelemetry/issues"
+    "url": "https://github.com/COVADigital/tokentelemetry/issues"
   },
   "dependencies": {
     "electron": "^44.1.0"

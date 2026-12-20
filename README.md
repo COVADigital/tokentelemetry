@@ -15,9 +15,9 @@
 **TokenTelemetry** is a free, open-source, 100% local observability dashboard that tracks **token usage**, **LLM costs**, **tool calls**, **session traces**, and **reasoning steps** across all your AI coding agents — in one unified place. No signup. No cloud. Your logs never leave your machine.
 
 🌐 **Website & Docs:** [https://tokentelemetry.com](https://tokentelemetry.com)  
-🖥️ **macOS/Linux:** `curl -fsSL https://raw.githubusercontent.com/VasiHemanth/tokentelemetry/main/install.sh | bash`
-🧰 **Windows:** `irm https://raw.githubusercontent.com/VasiHemanth/tokentelemetry/main/install.ps1 | iex`
-🐙 **GitHub:** [github.com/VasiHemanth/tokentelemetry](https://github.com/VasiHemanth/tokentelemetry)
+🖥️ **macOS/Linux:** `curl -fsSL https://raw.githubusercontent.com/COVADigital/tokentelemetry/main/install.sh | bash`
+🧰 **Windows:** `irm https://raw.githubusercontent.com/COVADigital/tokentelemetry/main/install.ps1 | iex`
+🐙 **GitHub:** [github.com/COVADigital/tokentelemetry](https://github.com/COVADigital/tokentelemetry) (a fork of [VasiHemanth/tokentelemetry](https://github.com/VasiHemanth/tokentelemetry))
 
 ---
 
@@ -146,7 +146,7 @@ irm https://tokentelemetry.com/install.ps1 | iex
 ### Option 2: Clone & run
 
 ```bash
-git clone https://github.com/VasiHemanth/tokentelemetry.git
+git clone https://github.com/COVADigital/tokentelemetry.git
 cd tokentelemetry
 ./start.sh        # macOS/Linux
 # start.bat       # Windows
@@ -440,7 +440,7 @@ Know of another? [Open an issue](https://github.com/VasiHemanth/tokentelemetry/i
 We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ```bash
-git clone https://github.com/VasiHemanth/tokentelemetry.git
+git clone https://github.com/COVADigital/tokentelemetry.git
 cd tokentelemetry
 # Make your changes
 git checkout -b feat/your-feature

@@ -1,8 +1,8 @@
 # tokentelemetry — one-line installer (Windows PowerShell).
-#   irm https://raw.githubusercontent.com/VasiHemanth/tokentelemetry/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/COVADigital/tokentelemetry/main/install.ps1 | iex
 $ErrorActionPreference = "Stop"
 
-$RepoUrl   = "https://github.com/VasiHemanth/tokentelemetry.git"
+$RepoUrl   = "https://github.com/COVADigital/tokentelemetry.git"
 $TargetDir = if ($env:TOKENTELEMETRY_DIR) { $env:TOKENTELEMETRY_DIR } else { "tokentelemetry" }
 
 function Need($cmd) {

@@ -88,6 +88,48 @@ def test_endpoint_contract():
         assert e.status_code == 400
 
 
+def test_checks_only_this_forks_releases():
+    """The fork's own repo and release file, never the original's, and never a check saved from it."""
+    import json
+    import time
+    import main
+
+    seen = []
+
+    class Reply:
+        def __init__(self, body): self.body = body
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return self.body
+
+    def fake(req, timeout=None):
+        seen.append(req.full_url)
+        if req.full_url.endswith("/commits/main"):
+            return Reply(json.dumps({"sha": "a" * 40}).encode())
+        return Reply(json.dumps({"releases": [{"tag": "2026-12-21", "title": "Fork release", "highlights": ["One"]}]}).encode())
+
+    was = main._urlreq.urlopen
+    main._urlreq.urlopen = fake
+    try:
+        got = main._fetch_remote()
+    finally:
+        main._urlreq.urlopen = was
+    assert seen == ["https://api.github.com/repos/COVADigital/tokentelemetry/commits/main",
+                    "https://raw.githubusercontent.com/COVADigital/tokentelemetry/main/FORK-UPDATE.json"], seen
+    assert got["repo"] == "COVADigital/tokentelemetry" and got["releases"][0]["title"] == "Fork release"
+
+    was_cache = main._UPDATE_CACHE
+    main._UPDATE_CACHE = Path(tempfile.mkdtemp()) / ".update-check.json"
+    try:
+        # Saved before the switch, from the original repo: never shown.
+        main._UPDATE_CACHE.write_text(json.dumps({"latest": "b" * 40, "releases": [], "fetched_at": time.time()}))
+        assert main._read_cache() is None
+        main._write_cache(got)
+        assert main._read_cache()["releases"][0]["title"] == "Fork release"
+    finally:
+        main._UPDATE_CACHE = was_cache
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failed = 0

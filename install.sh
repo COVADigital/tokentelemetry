@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # tokentelemetry — one-line installer.
-#   curl -fsSL https://raw.githubusercontent.com/VasiHemanth/tokentelemetry/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/COVADigital/tokentelemetry/main/install.sh | bash
 set -euo pipefail
 
-REPO_URL="https://github.com/VasiHemanth/tokentelemetry.git"
+REPO_URL="https://github.com/COVADigital/tokentelemetry.git"
 TARGET_DIR="${TOKENTELEMETRY_DIR:-tokentelemetry}"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "ERROR: $1 is required but not installed."; exit 1; }; }

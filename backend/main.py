@@ -3293,8 +3293,13 @@ import urllib.request as _urlreq
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _TT_HOME = data_dir()
 _UPDATE_CACHE = _TT_HOME / ".update-check.json"
-_REPO_OWNER = "VasiHemanth"
+# This fork's own releases. The original developer's updates reach this fork only after
+# the local developer has reviewed and released them, so people running the fork are
+# never told about the original repo's commits or its UPDATE.json.
+_REPO_OWNER = "COVADigital"
 _REPO_NAME = "tokentelemetry"
+_REPO = f"{_REPO_OWNER}/{_REPO_NAME}"
+_RELEASE_FILE = "FORK-UPDATE.json"
 _UPDATE_CACHE_TTL = 60 * 60       # 1 hour — quick enough that hotfixes
                                   # propagate same-day, infrequent enough to
                                   # not hammer GitHub on dashboard reloads.
@@ -3333,6 +3338,8 @@ def _read_cache() -> Optional[Dict[str, Any]]:
             return None
         if not _looks_like_sha(cached.get("latest")):
             return None
+        if cached.get("repo") != _REPO:   # saved from another repo, such as the original
+            return None
         age = _upd_time.time() - float(cached.get("fetched_at", 0))
         # Reject both expired entries and future-dated ones (clock skew / DST):
         # a negative age would otherwise never expire.
@@ -3359,10 +3366,10 @@ def _write_cache(payload: Dict[str, Any]) -> None:
 
 
 def _fetch_remote() -> Optional[Dict[str, Any]]:
-    """Hit GitHub for (a) latest commit on main, (b) curated UPDATE.json.
+    """Hit GitHub for (a) latest commit on main, (b) the curated release file.
     Returns None on any network error — caller falls back to cache."""
     sha_url = f"https://api.github.com/repos/{_REPO_OWNER}/{_REPO_NAME}/commits/main"
-    update_url = f"https://raw.githubusercontent.com/{_REPO_OWNER}/{_REPO_NAME}/main/UPDATE.json"
+    update_url = f"https://raw.githubusercontent.com/{_REPO}/main/{_RELEASE_FILE}"
     try:
         req = _urlreq.Request(sha_url, headers={"User-Agent": "tokentelemetry-update-check"})
         with _urlreq.urlopen(req, timeout=_UPDATE_FETCH_TIMEOUT) as r:
@@ -3422,10 +3429,10 @@ def _fetch_remote() -> Optional[Dict[str, Any]]:
 
         release_url = upd.get("release_url") or release_url
     except Exception:
-        # UPDATE.json missing or malformed: still report the commit diff.
+        # Release file missing or malformed: still report the commit diff.
         pass
 
-    return {"latest": latest_sha, "releases": releases, "release_url": release_url}
+    return {"latest": latest_sha, "releases": releases, "release_url": release_url, "repo": _REPO}
 
 
 def _is_behind(latest: Optional[str], current: Optional[str]) -> bool:
