@@ -2791,7 +2791,7 @@ function ArtifactViewer({ path }: { path: string }) {
           // same local files are already servable — so they render inline.
           urlTransform={(url) =>
             url.startsWith("file://")
-              ? artifactUrl(`/artifacts?path=${encodeURIComponent(decodeURIComponent(url.slice(7)))}`)
+              ? artifactUrl(`/artifacts?path=${encodeURIComponent(decodeURIComponent(url.slice(7)).replace(/^\/(?=[A-Za-z]:)/, ""))}`)
               : defaultUrlTransform(url)
           }
           components={{
