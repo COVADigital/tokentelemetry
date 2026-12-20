@@ -9,6 +9,7 @@ import { AgentBadge, Badge, Button, Card, CardTitle, Dialog, Skeleton, fieldClas
 import { SummaryErrorCard } from "@/components/summarizer/SummaryPanel";
 import { useResource } from "@/lib/api";
 import { refSpan } from "@/lib/commands";
+import { projectBasename } from "@/lib/paths";
 import { draftResume, origin, removeItem, saveItem, type ItemKind, type ProjectResume, type ResumeItem } from "@/lib/projectResume";
 import type { SummaryErrorInfo } from "@/lib/summarizer";
 
@@ -155,6 +156,7 @@ export default function WhereYouLeftOff({ project }: { project: string }) {
                   <Link href={sessionHref(s.id, s.agent, s.reply_ref)} className="max-w-full truncate text-[13px] font-medium text-[var(--tt-fg)] hover:text-[var(--tt-brand)]">{s.title || "Untitled session"}</Link>
                   <AgentBadge agent={s.agent} />
                   {s.timestamp && <span className="text-[12px] text-[var(--tt-fg-dim)]">{format(new Date(s.timestamp), "MMM d, HH:mm")}</span>}
+                  {s.folder && <span className="max-w-full truncate text-[12px] text-[var(--tt-fg-dim)]" title={s.folder}>in {s.folder.startsWith(`${project}/`) ? s.folder.slice(project.length + 1) : projectBasename(s.folder)}</span>}
                   {s.has_plan && <Link href={`/projects/${encodeURIComponent(project)}/plans`} className="text-[12px] text-[var(--tt-brand)] hover:underline">Plan</Link>}
                 </div>
                 <p className="mt-1 line-clamp-2 max-w-[90ch] break-words text-[13px] leading-5 text-[var(--tt-fg-muted)]">

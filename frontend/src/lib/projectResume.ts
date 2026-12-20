@@ -27,6 +27,8 @@ export interface ResumeSession {
   title: string | null;
   timestamp: string | null;
   has_plan: boolean;
+  /** Where it ran, when that is a worktree or a folder inside the project. */
+  folder: string | null;
   request: string | null;
   reply: string | null;
   reply_ref: string | null;

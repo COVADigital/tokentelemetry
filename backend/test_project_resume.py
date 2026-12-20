@@ -137,3 +137,30 @@ def test_a_draft_replaces_the_last_one_but_not_what_was_edited(project, monkeypa
     Model.answer = "I am not sure."  # unusable: the previous draft stays
     items, error = draft()
     assert sorted(i["text"] for i in items) == ["Other", "Test it on Windows"] and error["category"] == "unknown"
+
+
+def test_worktrees_and_subfolders_count_but_other_repos_do_not(tmp_path, monkeypatch):
+    repo = tmp_path / "app"
+    for d in (".git/worktrees/fix", "web", "vendor/.git", "vendor/src"):
+        (repo / d).mkdir(parents=True)
+    tree, loose = tmp_path / "app-fix", tmp_path / "loose"
+    tree.mkdir(), (loose / "sub").mkdir(parents=True)
+    (tree / ".git").write_text(f"gitdir: {repo.as_posix()}/.git/worktrees/fix")
+    p = main.canonical_project
+    root = p(str(repo))
+    for folder, yes in ((repo, True), (repo / "web", True), (tree, True), (tree / "web", True), (repo / "gone", True),
+                        (repo / "vendor", False), (repo / "vendor/src", False), (tmp_path, False), (tmp_path / "app2", False), (None, False)):
+        assert main._works_on(root, folder and p(str(folder))) is yes, folder
+    assert not main._works_on(p(str(tmp_path)), root)  # a folder of projects is not one project
+    assert not main._works_on(p(str(loose)), p(str(loose / "sub")))
+
+
+def test_the_newest_work_may_be_in_a_worktree(project, monkeypatch):
+    sessions = asyncio.run(main.get_sessions_cached())
+    sessions.append({"id": "tree", "agent": "claude", "project": f"{P}/.claude/worktrees/fix", "text": "tree", "timestamp": "2026-01-05",
+                     "plans": [{"content": "1. Old"}, {"content": "1. Move the file\n2. Test it"}]})
+    project["tree"] = [claude("user", "Move the file", uuid="w1")]
+    r = resume()
+    assert [(s["id"], s["folder"]) for s in r["sessions"]] == [("tree", f"{P}/.claude/worktrees/fix"), ("new", None), ("old", None)]
+    assert r["items"][0]["text"] == "Move the file" and "plan" not in r["sessions"][0]
+    assert main._project_resume(P, sessions)["sessions"][0]["plan"].endswith("Test it")

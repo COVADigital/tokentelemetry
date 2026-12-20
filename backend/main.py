@@ -11954,11 +11954,32 @@ def _log_head(path: Path) -> List[Dict[str, Any]]:
     return [e for e in out if isinstance(e, dict)]
 
 
+def _works_on(project: str, folder: Optional[str]) -> bool:
+    """Whether work in ``folder`` is work on the project: the folder itself, a worktree
+    of it, or a subfolder of its checkout that is not a repo of its own. Without a
+    ``.git`` in the project nothing says that a folder inside belongs to it."""
+    if not folder or folder == project:
+        return folder == project
+    if canonical_repo(folder) == project:
+        return True
+    if not folder.startswith(project.rstrip("/") + "/") or not (Path(project) / ".git").exists():
+        return False
+    inside = Path(folder)
+    while canonical_project(str(inside)) != project:
+        if inside == inside.parent or (inside / ".git").exists():
+            return False
+        inside = inside.parent
+    return True
+
+
 def _project_resume(project: str, sessions: List[Dict[str, Any]]) -> Dict[str, Any]:
     """The last few conversations in a project, whichever agent they were with."""
+    project = canonical_project(project)
+    folders = {s.get("project") for s in sessions}
+    folders = {f for f in folders if _works_on(project, f)}
     recent: List[Dict[str, Any]] = []
     unreadable = 0
-    mine = [s for s in sessions if s.get("project") == project]
+    mine = [s for s in sessions if s.get("project") in folders]
     for s in sorted(mine, key=lambda s: str(s.get("timestamp") or ""), reverse=True):
         if s.get("parent_session_id") or s.get("usage_missing") == "transcript_gone":
             continue
@@ -11983,6 +12004,8 @@ def _project_resume(project: str, sessions: List[Dict[str, Any]]) -> Dict[str, A
         recent.append({
             "id": s["id"], "agent": s["agent"], "title": s.get("display") or s.get("text"),
             "timestamp": s.get("timestamp"), "has_plan": bool(s.get("has_plan")), "commands": commands,
+            "folder": s["project"] if s["project"] != project else None,
+            "plan": next((p["content"] for p in reversed(s.get("plans") or []) if isinstance(p, dict) and isinstance(p.get("content"), str)), None),
             "request": said["request"], "request_ref": said["request_ref"],
             "request_at": said["request_at"] if isinstance(said["request_at"], str) else None,
             "reply": said["reply"], "reply_ref": said["reply_ref"],
@@ -11997,7 +12020,7 @@ def _project_resume(project: str, sessions: List[Dict[str, Any]]) -> Dict[str, A
     found += _project_resume_mod.failing_checks(recent)
     found += [{"key": f"saved:{b['id']}", "kind": "next" if b["tag"] == "follow-up" else "issue", "source": "saved",
                "text": b["label"], "session_id": b["session_id"], "agent": b["agent"], "ref": b["ref"], "at": b["recorded_at"]}
-              for b in _workbench.bookmarks() if b["project"] == project and b["tag"] in ("follow-up", "failure")]
+              for b in _workbench.bookmarks() if b["project"] in folders | {project} and b["tag"] in ("follow-up", "failure")]
     ids = {s["id"] for s in mine}
     return {
         "project": project, "sessions": recent, "unreadable": unreadable, "items": _project_resume_mod.merge(found, _workbench.project_items(project)),
@@ -12009,7 +12032,7 @@ def _project_resume(project: str, sessions: List[Dict[str, Any]]) -> Dict[str, A
 def _resume_payload(project: str, sessions: List[Dict[str, Any]]) -> Dict[str, Any]:
     out = _project_resume(project, sessions)
     for s in out["sessions"]:
-        del s["commands"]
+        del s["commands"], s["plan"]
         s["title"] = s["title"] or _project_resume_mod.first_lines(s["request"], 100)
         for field in ("request", "reply"):
             s[field] = _project_resume_mod.first_lines(s[field], 600) if s[field] else None
@@ -12229,6 +12252,7 @@ def _draft_project_resume(project: str, sessions: List[Dict[str, Any]], cfg: Dic
         "conversations_newest_first": [{
             "agent": s["agent"], "title": s["title"], "last_active": str(s["timestamp"]), "earlier_summary": s["summary"],
             "last_request": cut(s["request"], 800), "last_reply": cut(s["reply"], 2000) if s["reply"] else None,
+            "plan": cut(s["plan"], 3000) if s["plan"] else None,
             "last_checks": [{"check": c["checks"], "result": c["state"]} for c in s["commands"] if c["checks"]][-3:],
         } for s in state["sessions"]],
         "open_items": [i["text"] for i in state["items"] if not i["resolved_at"] and i["source"] != "draft"][:20],
