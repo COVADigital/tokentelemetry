@@ -26,8 +26,9 @@ export default function SavedPage() {
     (!q || [b.label, b.note, b.excerpt, b.project, b.session_title].some((t) => t?.toLowerCase().includes(q))));
 
   return (
-    <div className="mx-auto w-full max-w-[1000px] space-y-6 px-8 py-8 pb-20">
+    <div className="mx-auto w-full max-w-[1000px] space-y-8 px-8 py-8 pb-20">
       <PageHeader
+        eyebrow="Bookmarks"
         title="Saved"
         description="Messages, tool calls and sessions you bookmarked, with your notes."
         icon={<BookmarkIcon size={20} strokeWidth={2.25} />}

@@ -57,6 +57,7 @@ export default function WorkItemPage() {
   return (
     <div className="mx-auto w-full max-w-[1000px] space-y-8 px-8 py-8 pb-20">
       <PageHeader
+        eyebrow="Work item"
         backHref="/work-items"
         title={<span className="whitespace-normal break-words">{item.title}</span>}
         description={item.done_at ? `Marked done ${format(new Date(item.done_at), "MMM d yyyy")}` : undefined}

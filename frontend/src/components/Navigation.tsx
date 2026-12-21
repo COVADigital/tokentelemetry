@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import {
-  LayoutDashboard, Folder, History, BarChart3, Activity, Settings2,
+  LayoutDashboard, Folder, History, BarChart3, Settings2,
   PanelLeftOpen, PanelLeftClose, Zap, ChevronDown, Bookmark, ListTodo,
 } from "lucide-react";
 import { useResource } from "@/lib/api";
@@ -18,6 +18,7 @@ import NotificationBell from "./notifications/NotificationBell";
 import CollectionStatus from "./health/CollectionStatus";
 import QuotaIndicator from "./QuotaIndicator";
 import HermesIcon from "./icons/HermesIcon";
+import { BrandMark } from "./icons/BrandMark";
 
 interface NavigationProps {
   isCollapsed: boolean;
@@ -28,10 +29,10 @@ const LINKS = [
   { name: "Dashboard", href: "/",         icon: LayoutDashboard },
   { name: "Projects",  href: "/projects", icon: Folder },
   { name: "Recall",    href: "/recall",   icon: History },
-  { name: "Analytics", href: "/analytics", icon: BarChart3 },
-  { name: "Local Models", href: "/local-models", icon: Zap },
   { name: "Work items", href: "/work-items", icon: ListTodo },
   { name: "Saved", href: "/saved", icon: Bookmark },
+  { name: "Analytics", href: "/analytics", icon: BarChart3 },
+  { name: "Local Models", href: "/local-models", icon: Zap },
 ];
 
 const subscribeViewport = (notify: () => void) => {
@@ -49,6 +50,7 @@ export default function Navigation({ isCollapsed: preferredCollapsed, setIsColla
 
   return (
     <nav
+      aria-label="Main"
       className={cn(
         "sticky top-0 z-[100] h-screen shrink-0 flex flex-col p-3 transition-[width] duration-300 ease-out",
         "bg-[var(--tt-panel)] border-r border-[var(--tt-border)]",
@@ -57,8 +59,8 @@ export default function Navigation({ isCollapsed: preferredCollapsed, setIsColla
     >
       {/* Brand */}
       <div className={cn("shrink-0 flex items-center gap-3 px-2 py-3 mb-3", isCollapsed && "justify-center px-0")}>
-        <div className="relative h-8 w-8 grid place-items-center rounded-[var(--tt-radius)] bg-gradient-to-br from-[var(--tt-brand)] to-[var(--tt-brand-deep)] shadow-[0_0_20px_-4px_var(--tt-brand-glow)]">
-          <Activity className="text-white" size={16} strokeWidth={2.5} />
+        <div className="relative h-8 w-8 grid place-items-center drop-shadow-[0_0_10px_rgba(110,90,255,0.45)]">
+          <BrandMark size={30} />
         </div>
         {!isCollapsed && (
           <div className="min-w-0">
@@ -130,9 +132,8 @@ export default function Navigation({ isCollapsed: preferredCollapsed, setIsColla
           <ThemeToggle collapsed={isCollapsed} />
         </div>
 
-        <button
+        {!narrow && <button
           onClick={() => setIsCollapsed(!isCollapsed)}
-          disabled={narrow}
           aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           className={cn(
             "w-full flex items-center justify-center gap-2 rounded-[var(--tt-radius)] py-2 text-[var(--tt-fg-dim)] hover:text-[var(--tt-fg)] hover:tt-tint-1 transition-colors border border-transparent hover:border-[var(--tt-border)]",
@@ -141,7 +142,7 @@ export default function Navigation({ isCollapsed: preferredCollapsed, setIsColla
           {isCollapsed
             ? <PanelLeftOpen size={16} />
             : (<><PanelLeftClose size={14} /><span className="text-[10px] uppercase tracking-[0.18em]">Collapse</span></>)}
-        </button>
+        </button>}
       </div>
     </nav>
   );
@@ -158,6 +159,8 @@ function NavLink({ link, pathname, isCollapsed }: {
     <Link
       href={link.href}
       title={isCollapsed ? link.name : undefined}
+      aria-label={isCollapsed ? link.name : undefined}
+      aria-current={isActive ? "page" : undefined}
       onClick={() => {clearPageState()}}
       className={cn(
         "relative flex items-center gap-3 rounded-[var(--tt-radius)] px-2.5 py-2 text-[13px] font-medium transition-colors",

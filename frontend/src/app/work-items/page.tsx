@@ -15,8 +15,9 @@ export default function WorkItemsPage() {
   const [failed, setFailed] = useState(false);
 
   return (
-    <div className="mx-auto w-full max-w-[1000px] space-y-6 px-8 py-8 pb-20">
+    <div className="mx-auto w-full max-w-[1000px] space-y-8 px-8 py-8 pb-20">
       <PageHeader
+        eyebrow="Tasks"
         title="Work items"
         description="Sessions you grouped under one task, across agents, with their combined usage."
         icon={<ListTodo size={20} strokeWidth={2.25} />}

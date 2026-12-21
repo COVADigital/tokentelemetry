@@ -40,7 +40,7 @@ export function SettingsNav({ active }: { active?: string | null }) {
   };
 
   return (
-    <nav className="w-full min-w-0">
+    <nav aria-label="Settings sections" className="w-full min-w-0">
       <div className="relative mb-3">
         <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--tt-fg-faint)]" />
         <input
@@ -48,7 +48,7 @@ export function SettingsNav({ active }: { active?: string | null }) {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search settings"
           aria-label="Search settings"
-          className="h-8 w-full rounded-[var(--tt-radius)] border border-[var(--tt-border)] bg-[var(--tt-sunken)] pl-8 pr-3 text-[12px] text-[var(--tt-fg)] placeholder:text-[var(--tt-fg-faint)] outline-none focus:border-[var(--tt-border-strong)]"
+          className="h-8 w-full rounded-[var(--tt-radius)] border border-[var(--tt-border)] bg-[var(--tt-sunken)] pl-8 pr-3 text-[12px] text-[var(--tt-fg)] placeholder:text-[var(--tt-fg-faint)] outline-none focus:border-[var(--tt-border-strong)] focus-visible:ring-2 focus-visible:ring-[var(--tt-brand)]/60"
         />
       </div>
 

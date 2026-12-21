@@ -62,8 +62,9 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     <NotificationProvider>
       <QuotaProvider>
       <body className="min-h-full flex bg-[var(--tt-canvas)] overflow-hidden">
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[200] focus:rounded-[var(--tt-radius)] focus:bg-[var(--tt-panel)] focus:px-3 focus:py-2 focus:text-[13px] focus:text-[var(--tt-fg)]">Skip to content</a>
         <Navigation isCollapsed={isCollapsed} setIsCollapsed={toggle} />
-        <main className="min-w-0 flex-1 h-screen overflow-y-auto relative">
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 h-screen overflow-y-auto relative outline-none">
           {/* Ambient canvas — single source of background atmosphere */}
           <div aria-hidden className="pointer-events-none absolute inset-0 tt-canvas-glow" />
           <div aria-hidden className="pointer-events-none absolute inset-0 tt-grid opacity-40" />

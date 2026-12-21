@@ -165,7 +165,7 @@ function Row({
       <button
         onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClear(); }}
         aria-label="Clear notification"
-        className="opacity-0 group-hover:opacity-100 grid place-items-center h-5 w-5 rounded text-[var(--tt-fg-dim)] hover:text-[var(--tt-fg)] transition-all shrink-0"
+        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 grid place-items-center h-5 w-5 rounded text-[var(--tt-fg-dim)] hover:text-[var(--tt-fg)] transition-all shrink-0"
       >
         <X size={13} />
       </button>

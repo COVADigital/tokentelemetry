@@ -109,7 +109,7 @@ export default function ProjectShellLayout({ children }: { children: React.React
               <ChevronRight size={12} className="text-[var(--tt-fg-faint)]" />
             </>
           )}
-          <span className="text-[var(--tt-fg-muted)] truncate max-w-[420px]" title={decodedPath}>
+          <span aria-current="page" className="text-[var(--tt-fg-muted)] truncate max-w-[420px]" title={decodedPath}>
             {projectName}
           </span>
         </nav>
@@ -227,6 +227,7 @@ export default function ProjectShellLayout({ children }: { children: React.React
                 <Link
                   key={t.key}
                   href={`/projects/${rawPath}/${t.href}`}
+                  aria-current={isActive ? "page" : undefined}
                   className={cn(
                     "relative flex items-center gap-2 px-3.5 h-9 rounded-[var(--tt-radius)] text-[12px] font-medium transition-colors",
                     isActive

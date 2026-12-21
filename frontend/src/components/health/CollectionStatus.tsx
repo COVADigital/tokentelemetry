@@ -23,7 +23,8 @@ export default function CollectionStatus({ collapsed }: { collapsed: boolean }) 
   return (
     <Link
       href="/health"
-      aria-label={`Logs checked: ${reading}. ${summary}`}
+      aria-label={`Data health, logs checked: ${reading}. ${summary}`}
+      aria-current={pathname === "/health" ? "page" : undefined}
       title={summary}
       className={cn(
         "w-full flex items-center rounded-[var(--tt-radius)] border border-transparent transition-colors h-9",
@@ -33,7 +34,7 @@ export default function CollectionStatus({ collapsed }: { collapsed: boolean }) 
       )}
     >
       <span className="flex min-w-0 items-center gap-2">
-        <Icon size={collapsed ? 16 : 14} className={trouble ? "text-[var(--tt-warn-fg)]" : undefined} />
+        <Icon size={collapsed ? 16 : 14} className={trouble ? "text-[var(--tt-warn-fg)]" : pathname === "/health" ? "text-[var(--tt-brand)]" : undefined} />
         {!collapsed && <span className="truncate text-[10px] uppercase tracking-[0.18em]">Logs checked</span>}
       </span>
       {!collapsed && (

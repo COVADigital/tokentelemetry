@@ -1384,10 +1384,10 @@ export default function SessionDetailPage() {
           </div>
         </div>
       ) : (
-        <main className={`flex-1 w-full ${showTrace ? "" : "max-w-[1800px]"} mx-auto grid min-h-0 ${showTrace ? (sidebarOpen ? "grid-cols-[minmax(0,1fr)] grid-rows-[minmax(680px,1fr)_480px] overflow-y-auto min-[1440px]:grid-cols-[minmax(0,1fr)_320px] min-[1440px]:grid-rows-[minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]") : (sidebarOpen ? "grid-cols-[240px_1fr_380px]" : "grid-cols-[240px_1fr_40px]")}`}>
+        <div className={`flex-1 w-full ${showTrace ? "" : "max-w-[1800px]"} mx-auto grid min-h-0 ${showTrace ? (sidebarOpen ? "grid-cols-[minmax(0,1fr)] grid-rows-[minmax(680px,1fr)_480px] overflow-y-auto min-[1440px]:grid-cols-[minmax(0,1fr)_320px] min-[1440px]:grid-rows-[minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]") : (sidebarOpen ? "grid-cols-[minmax(0,1fr)_minmax(0,320px)] min-[1280px]:grid-cols-[240px_1fr_380px]" : "grid-cols-[minmax(0,1fr)_40px] min-[1280px]:grid-cols-[240px_1fr_40px]")}`}>
           {/* LEFT: Step Index (step view only) */}
           {!showTrace && (
-          <aside className="border-r border-[var(--tt-border)] bg-[var(--tt-sunken)]/60 overflow-y-auto h-full scroll-pt-10">
+          <aside className="border-r border-[var(--tt-border)] bg-[var(--tt-sunken)]/60 overflow-y-auto h-full scroll-pt-10 max-[1279px]:hidden">
              <div className="sticky top-0 z-30 px-3 py-2 border-b border-[var(--tt-border)] flex items-center justify-between bg-[var(--tt-sunken)] backdrop-blur supports-[backdrop-filter]:bg-[var(--tt-sunken)]/85">
                 <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--tt-fg-dim)]">
                    <ListMusic size={12} /> Step Index
@@ -1674,7 +1674,7 @@ export default function SessionDetailPage() {
              )}
           </aside>
           )}
-        </main>
+        </div>
       )}
 
       {/* RESTORED: Waterfall Footer */}

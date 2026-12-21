@@ -193,7 +193,7 @@ html[data-privacy="starting"] main { visibility: hidden; }
 ::selection { background: var(--tt-brand-glow); color: var(--tt-fg); }
 
 /* Focus ring (keyboard-only) */
-:where(a, button, [role="button"], input, select, textarea):focus-visible {
+:where(a, button, [role="button"], input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--tt-border-focus);
   outline-offset: 2px;
   border-radius: var(--tt-radius-sm);
