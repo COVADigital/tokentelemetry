@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Cpu, Hash, Loader2, PiggyBank, TriangleAlert, Zap } from "lucide-react";
+import { Cpu, Hash, Leaf, Loader2, PiggyBank, TriangleAlert, Zap } from "lucide-react";
 import { format } from "date-fns";
 import {
   Badge, Button, Card, EmptyState, Section, Skeleton, StatTile,
@@ -51,6 +51,7 @@ const SERVER = { lmstudio: "LM Studio", ollama: "Ollama" };
 const VIEWS = [["by_app", "App"], ["by_model", "Model"], ["by_day", "Day"]] as const;
 type View = (typeof VIEWS)[number][0];
 
+const GREEN_ICON = "-my-1.5 block rounded-md bg-[var(--tt-success-bg)] p-1.5 text-[var(--tt-success-fg)]";
 const NOT_RECORDED = <span className="text-[var(--tt-fg-dim)]">Not recorded</span>;
 
 // Built from its parts: a bare "YYYY-MM-DD" would be read as UTC and can show the day before.
@@ -84,6 +85,7 @@ export default function LocalUsage() {
     <Section
       title="Local & Power Insights"
       description="What your local models did, from the logs LM Studio and Ollama keep. Any app that used them counts."
+      actions={<Badge variant="success" size="sm"><Leaf size={12} /> Local Mode</Badge>}
     >
       {!data ? (
         error ? (
@@ -122,13 +124,14 @@ export default function LocalUsage() {
               hint={total.input === null ? "Not recorded" : `${formatTokens(total.input)} read, repeats included`}
             />
             <StatTile
-              label="Electricity" icon={<Zap size={16} />}
+              label="Electricity" icon={<span className={GREEN_ICON}><Zap size={16} /></span>}
               value={total.energy_wh === null ? "—" : energy(total.energy_wh)}
               hint={total.seconds === null ? "Not recorded" : `${formatCost(total.cost_usd)}, ${worked(total.seconds)} at ${data.power.watts} W`}
             />
             <StatTile
-              label="Cloud savings" icon={<PiggyBank size={16} />}
-              value={total.savings_usd === null ? "—" : formatCost(total.savings_usd)}
+              label="Cloud savings" icon={<span className={GREEN_ICON}><PiggyBank size={16} /></span>}
+              className="border-[var(--tt-success-bd)] hover:border-[var(--tt-success-fg)]"
+              value={total.savings_usd === null ? "—" : <span className="text-[var(--tt-success-fg)]">{formatCost(total.savings_usd)}</span>}
               hint={`Same tokens on ${data.power.reference_model}, list price`}
             />
           </div>
