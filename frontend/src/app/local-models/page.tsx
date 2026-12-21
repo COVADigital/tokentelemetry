@@ -7,7 +7,7 @@
 import { Cpu } from "lucide-react";
 import { PageHeader, Section } from "@/components/ui";
 import { PowerSettings } from "@/components/settings/PowerSettings";
-import LocalPowerInsights from "@/components/insights/LocalPowerInsights";
+import LocalUsage from "@/components/insights/LocalUsage";
 
 export default function LocalModelsPage() {
   return (
@@ -19,7 +19,7 @@ export default function LocalModelsPage() {
         icon={<Cpu size={20} strokeWidth={2.25} />}
       />
 
-      <LocalPowerInsights forceShow={true} />
+      <LocalUsage />
 
       <Section
         title="How to measure local power"

@@ -19,7 +19,7 @@ import { AgentLogo } from "@/components/icons/AgentLogo";
 import SourceBadge from "@/components/SourceBadge";
 import CopilotSourceBadge from "@/components/CopilotSourceBadge";
 import AntigravitySourceBadge from "@/components/AntigravitySourceBadge";
-import LocalPowerInsights from "@/components/insights/LocalPowerInsights";
+import LocalUsage from "@/components/insights/LocalUsage";
 import { formatTokens, formatCost } from "@/lib/format";
 import { profileColor } from "@/lib/profileColor";
 import { costFraming, type BillingConfig } from "@/lib/billing";
@@ -201,7 +201,7 @@ export default function Home() {
         {priceNote && <p className="mt-1 text-[12px] leading-relaxed text-[var(--tt-fg-muted)]">{priceNote}</p>}
       </Section>
 
-      {showLocalPower && <LocalPowerInsights forceShow={true} />}
+      {showLocalPower && <LocalUsage />}
 
       {/* Connected agents — split into coding vs autonomous */}
       {availableAgents.length > 0 && (() => {

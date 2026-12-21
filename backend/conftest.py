@@ -10,6 +10,12 @@ _DATA = tempfile.TemporaryDirectory(prefix="tt-tests-", ignore_cleanup_errors=Tr
 os.environ["TOKENTELEMETRY_HOME"] = _DATA.name
 
 
+# A scan in a test must not start reading the real LM Studio and Ollama logs in the background.
+import local_usage  # noqa: E402
+
+local_usage.refresh = lambda: None
+
+
 @pytest.fixture(autouse=True)
 def _isolate_tt_data_dir():
     saved = {v: os.environ.get(v) for v in _VARS}

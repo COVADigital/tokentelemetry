@@ -32,6 +32,8 @@ from quotas import (
     QuotaService, default_quota_providers,
 )
 import collection_health
+import local_usage
+from power_config import LOCAL_PROVIDERS
 import scan_cache
 import antigravity_usage
 import harness_panels
@@ -9093,7 +9095,9 @@ def _scan_sessions_sync():
         for s in codex_sessions.values():
             if not s.get("model") and s.get("_provider"):
                 s["model"] = s["_provider"]
-            s.pop("_provider", None)
+            provider = s.pop("_provider", None)
+            if str(provider).lower() in LOCAL_PROVIDERS:
+                s["provider"] = provider
             s.pop("_raw_cwd", None)
             mcp = _mcp_usage_from_counts(s.get("tool_counts") or {})
             if mcp:
@@ -10419,6 +10423,11 @@ def _scan_sessions_reporting():
     collection_health.begin()
     try:
         data = _scan_sessions_sync()
+        local_usage.refresh()
+        try:
+            local_usage.mark_sessions(data)
+        except Exception:
+            _log.warning("could not match sessions to the model servers' logs", exc_info=True)
         for s in data:
             guessed = _guessed_prices(s)
             if guessed:
@@ -15474,6 +15483,20 @@ def _session_in_filters(s: Dict[str, Any], from_b: Optional[str], to_b: Optional
     return True
 
 
+def _local_agents() -> Set[str]:
+    """Agents set to local under Settings, Billing."""
+    from billing_mode import get_all
+    return {a for a, row in get_all(_list_available_agents()).items() if row.get("mode") == "local"}
+
+
+@app.get("/local-usage")
+async def get_local_usage():
+    """What LM Studio's and Ollama's own logs show was used, whichever app asked."""
+    sessions = await get_sessions_cached()
+    local_usage.refresh()
+    return await _asyncio.to_thread(lambda: local_usage.report(sessions, _local_agents()))
+
+
 @app.get("/analytics")
 async def get_analytics(
     from_: Optional[str] = Query(None, alias="from"),
@@ -15489,6 +15512,7 @@ async def get_analytics(
     )
     from insights import energy_wh, cloud_equiv_cost, savings_vs_cloud
     from collections import Counter
+    local_agents = _local_agents()
     pc = load_power_config()
     load_watts = pc.get("loadWatts", 80)
     ref_model = pc.get("referenceCloudModel", "claude-sonnet-4-6")
@@ -15549,7 +15573,8 @@ async def get_analytics(
         # Local insights — energy, cloud savings, CO2 — only for local sessions.
         energy = savings = co2 = 0.0
         if is_local_session(model_name=s.get("model"), endpoint=s.get("endpoint"),
-                            provider=s.get("provider"), billing_mode=s.get("billing_mode"), config=pc):
+                            provider=s.get("provider"),
+                            billing_mode=s.get("billing_mode") or ("local" if agent in local_agents else None), config=pc):
             tps = s.get("tok_per_sec")
             if not tps or tps <= 0:
                 tps = default_tok_per_sec_for_model(s.get("model"))

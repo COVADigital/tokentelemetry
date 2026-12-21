@@ -133,7 +133,7 @@ export function PowerSettings() {
                 ) : (
                   <span className="mt-1 block text-[11px] text-[var(--tt-fg-muted)]">
                     Couldn&apos;t auto-detect your hardware — enter your machine&apos;s draw under load
-                    (or click Measure). Using a generic {cfg.deviceDefault.watts} W until you do.
+                    (or click Measure).{!cfg.configured && ` Using a generic ${cfg.deviceDefault.watts} W until you do.`}
                   </span>
                 )
               )}

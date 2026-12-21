@@ -42,6 +42,7 @@ DATABASES = (
     ("workbench.db", "Bookmarks, notes, work items and project notes", 0),
     ("recall_conversations.db", "Saved Recall conversations", 0),
     ("notifications.db", "Notifications", 0),
+    ("local_usage.db", "Local model use read from LM Studio and Ollama", 0),
 )
 SETTINGS = (
     ("preferences.json", "Update check and usage statistics choices"),
