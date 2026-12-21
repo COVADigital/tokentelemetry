@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Settings2, Sparkles, Check, Loader2, RefreshCw, CreditCard, Bot, Database, DatabaseBackup, Shield, Plug, Keyboard, History } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { PageHeader, Section, Card, CardHeader, CardTitle, Button, Badge, Skeleton } from "@/components/ui";
+import { StarButton } from "@/components/StarButton";
 import { BackendPicker } from "@/components/summarizer/BackendPicker";
 import { SearchPreferences } from "@/components/recall/SearchPreferences";
 import { BillingSettings } from "@/components/settings/BillingSettings";
@@ -217,6 +218,7 @@ export default function SettingsPage() {
           title="Settings"
           description="Configure summaries, billing, retention, privacy and shortcuts."
           icon={<Settings2 size={20} strokeWidth={2.25} />}
+          actions={<StarButton />}
         />
 
         {cat("general", (
