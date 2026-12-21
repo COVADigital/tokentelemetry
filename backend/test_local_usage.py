@@ -103,6 +103,18 @@ def test_a_request_printed_in_the_previous_file_is_not_the_app_itself():
     assert next(lu.parse_lmstudio(log))["app"] == "LM Studio itself"
 
 
+def test_a_request_goes_on_in_the_next_file(tmp_path):
+    first = [*request(1, '  "system": "You are Cline"'), *launch(2, 1), *generation(3, 1),
+             *request(4, '  "tools": [', '        "name": "rag-memory",'), *launch(5, 2)]
+    second = [*generation(9, 2), *launch(10, 3), *generation(12, 3)]
+    (tmp_path / "2026-12-20.1.log").write_text("\n".join(first))
+    path = tmp_path / "2026-12-20.2.log"
+    assert [r["app"] for r in lu._read_lmstudio(first, path.with_name("2026-12-20.1.log"))] == ["Cline"]
+    assert [r["app"] for r in lu._read_lmstudio(second, path)] == ["AnythingLLM", "LM Studio itself"]
+    (tmp_path / "2026-12-20.1.log").unlink()
+    assert [r["app"] for r in lu._read_lmstudio(second, path)] == [None, None]
+
+
 def test_embeddings_and_second_copies():
     log = [*request(1, path="/v1/embeddings"), *request(2, '  "system": "You are Cline"'),
            *launch(3, 1), *generation(5, 1, model="qwen/qwen4:2")]

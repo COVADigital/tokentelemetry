@@ -25,6 +25,7 @@ import threading
 import time
 from contextlib import closing
 from datetime import datetime, timedelta
+from itertools import chain
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
@@ -33,7 +34,7 @@ from tt_paths import data_dir
 _log = logging.getLogger("tokentelemetry.local_usage")
 
 # Change when a parser starts reading something differently: files are read again.
-PARSER = 1
+PARSER = 2
 RECHECK_SEC = 60.0
 
 # Who sent a request, from where the app itself writes it: how its instructions
@@ -47,11 +48,15 @@ _APPS = (
     ("OpenCode", ("You are opencode", "You are OpenCode")),
     ("Cline", ("You are Cline",)),
     ("OpenClaw", ("<!-- openclaw:",)),
+    ("AnythingLLM", ("Given the following conversation, relevant context",)),
     # Forks of one another that send the same tools, so the name can't be narrowed further.
     ("Roo Code or a fork of it", ("You are Roo",)),
 )
 _SAYS = re.compile(r'\s*"(?:content|text|system|instructions)": "(.{1,60})')
-_ROO_TOOLS = ('"name": "update_todo_list"', '"name": "access_mcp_resource"')
+_TOOLS = (
+    ("Roo Code or a fork of it", ('"name": "update_todo_list"', '"name": "access_mcp_resource"')),
+    ("AnythingLLM", ('"name": "rag-memory"',)),
+)
 # Claude Code puts its session id at the end of this field, which LM Studio shortens in the middle.
 _CLAUDE_ID = re.compile(r'\s*"user_id": "(?:.*?([0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\W+cc_entrypoint|user_.*?([0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")')
 _GENERATES = re.compile(r"^/(?:api/(?:v\d/)?|v1/)(?:chat/completions|completions|messages|responses|chat|generate)$")
@@ -113,12 +118,20 @@ def _copy_of(model: Optional[str]) -> Optional[str]:
     return re.sub(r":\d+$", "", model) if model else None
 
 
-def parse_lmstudio(lines: Iterable[str], continued: bool = False) -> Iterator[Dict[str, Any]]:
+def parse_lmstudio(lines: Iterable[str], continued: bool = False, before: Iterable[str] = ()) -> Iterator[Dict[str, Any]]:
     """One record per generation in an LM Studio server log, local times without a zone.
 
     ``continued``: the file goes on from an earlier one, so the first generations
-    may belong to requests printed there.
+    may belong to requests printed there. ``before``: the end of that file, read
+    only for those requests; what finished in it is that file's own.
     """
+    records = _lmstudio_records(chain(before, [None], lines), continued)
+    for _ in iter(lambda: next(records), None):
+        pass
+    yield from records
+
+
+def _lmstudio_records(lines: Iterable[Optional[str]], continued: bool) -> Iterator[Optional[Dict[str, Any]]]:
     now: Optional[float] = None
     model: Optional[str] = None
     slots = _Slots()
@@ -144,6 +157,10 @@ def parse_lmstudio(lines: Iterable[str], continued: bool = False) -> Iterator[Di
         return who
 
     for line in lines:
+        if line is None:   # the file itself starts here
+            held = None
+            yield None
+            continue
         if stamp := _LMS_STAMP.match(line):
             now, body = datetime.strptime(stamp.group(1), "%Y-%m-%d %H:%M:%S").timestamp(), None
         elif body is not None:
@@ -152,8 +169,8 @@ def parse_lmstudio(lines: Iterable[str], continued: bool = False) -> Iterator[Di
             elif body["app"] is None:
                 if says := _SAYS.match(line):
                     body["app"] = next((name for name, starts in _APPS if says.group(1).startswith(starts)), None)
-                elif line.lstrip().startswith(_ROO_TOOLS):
-                    body["app"] = "Roo Code or a fork of it"
+                else:
+                    body["app"] = next((name for name, tools in _TOOLS if line.lstrip().startswith(tools)), None)
             if body["model"] is None and (asked := _LMS_ASKED.match(line)):
                 body["model"] = asked.group(1)
             continue
@@ -258,6 +275,20 @@ def _lmstudio_logs() -> List[Path]:
     return sorted((home / "server-logs").glob("*/*.log"))
 
 
+def _read_lmstudio(log: Iterable[str], path: Path) -> Iterator[Dict[str, Any]]:
+    """LM Studio starts a second and third file for a busy day: 2026-12-20.1.log, then .2.log."""
+    day, part = path.name.split(".")[:2]
+    if part == "1":
+        return parse_lmstudio(log)
+    try:
+        with open(path.with_name(f"{day}.{int(part) - 1}.log"), "rb") as earlier:
+            earlier.seek(max(0, earlier.seek(0, os.SEEK_END) - 1_000_000))
+            before = earlier.read().decode("utf-8", "replace").splitlines()
+    except (OSError, ValueError):   # deleted, or not named this way
+        before = []
+    return parse_lmstudio(log, True, before)
+
+
 def _ollama_logs() -> List[Path]:
     folders = [Path.home() / ".ollama" / "logs"]
     if os.environ.get("LOCALAPPDATA"):
@@ -357,7 +388,7 @@ def scan() -> None:
         with closing(_connect()) as conn:
             names = _ollama_names()
             for server, paths, parse in (
-                    ("lmstudio", _lmstudio_logs(), lambda log, path: parse_lmstudio(log, not path.name.endswith(".1.log"))),
+                    ("lmstudio", _lmstudio_logs(), _read_lmstudio),
                     ("ollama", _ollama_logs(), lambda log, path: parse_ollama(log, names))):
                 for path in paths:
                     found.add(server)
