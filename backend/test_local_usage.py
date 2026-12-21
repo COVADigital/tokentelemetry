@@ -161,6 +161,33 @@ def test_ollama_model_is_unknown_once_several_have_started():
     assert rec["model"] is None
 
 
+def ollama_start(blob, size, more=""):
+    path = f'"C:\\\\Users\\\\A User\\\\.ollama\\\\models\\\\blobs\\\\sha256-{blob}"'
+    return [f'time=2026-12-20T09:15:00.1-05:00 level=INFO source=server.go:108 msg="using llama-server for model" model={path}',
+            f'time=2026-12-20T09:15:00.2-05:00 level=INFO source=llama_server.go:580 msg="starting llama-server" '
+            f'cmd="llama-server.exe --model \\{path[:-1]}\\" --port 54905 --offline -c {size * 4} -np 4 --flash-attn auto{more} --keep 4"']
+
+
+def ollama_run(task, size, output):
+    head = f"id  0 | task {task} | "
+    return [f"slot   operator(): {head}new prompt, n_ctx_slot = {size}, n_keep = 4, task.n_tokens = 17"], [
+        f"slot print_timing: {head}prompt eval time =      15.02 ms /    14 tokens (    1.07 ms per token,   932.15 tokens per second)",
+        f"slot print_timing: {head}       eval time =      99.86 ms /    {output} tokens (    2.38 ms per token,   420.60 tokens per second)",
+        f"slot      release: {head}stop processing: n_tokens = {16 + output}, truncated = 0",
+        '[GIN] 2026/12/20 - 09:15:45 | 200 | 126.63ms |       127.0.0.1 | POST     "/api/chat"']
+
+
+def test_ollama_models_are_told_apart_by_their_context_size():
+    names = {"aaaa": "a", "bbbb": "b", "eeee": "embedder"}
+    log = [*ollama_start("aaaa", 32768), *ollama_start("bbbb", 8192), *ollama_start("eeee", 8192, " --embedding")]
+    (a, a_ends), (b, b_ends) = ollama_run(31, 32768, 41), ollama_run(31, 8192, 42)
+    assert [(r["model"], r["output"]) for r in lu.parse_ollama([*log, *a, *a_ends, *b, *b_ends], names)] == [("a", 41), ("b", 42)]
+    # Both at once under the same numbers: the lines don't say whose they are.
+    assert [r["model"] for r in lu.parse_ollama([*log, *a, *b, *a_ends, *b_ends], names)] == [None, None]
+    # The same size twice.
+    assert [r["model"] for r in lu.parse_ollama([*log, *ollama_start("cccc", 8192), *b, *b_ends], {**names, "cccc": "c"})] == [None]
+
+
 # --- saved history and report ----------------------------------------------
 @pytest.fixture
 def home(tmp_path, monkeypatch):

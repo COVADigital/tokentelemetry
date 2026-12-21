@@ -34,7 +34,7 @@ from tt_paths import data_dir
 _log = logging.getLogger("tokentelemetry.local_usage")
 
 # Change when a parser starts reading something differently: files are read again.
-PARSER = 2
+PARSER = 3
 RECHECK_SEC = 60.0
 
 # Who sent a request, from where the app itself writes it: how its instructions
@@ -74,6 +74,8 @@ _LMS_MODEL = re.compile(r"\]\[INFO\]\[([^\]=]+)\] (Running|Streaming|Finished|Ge
 _OLL_STAMP = re.compile(r"\btime=(\S+)")
 _OLL_CALL = re.compile(r"\[GIN\] (\d{4}/\d\d/\d\d) - (\d\d:\d\d:\d\d) \| +(\d+) \|.*?\| +POST +\"([^\"?]+)")
 _OLL_START = re.compile(r'msg="(using llama-server for model|starting runner|starting mlx runner subprocess)"')
+_OLL_SIZE = re.compile(r'msg="starting llama-server" .* -c (\d+) -np (\d+)')
+_OLL_PROMPT = re.compile(r"id +(\d+) \| task (\d+) \| new prompt, n_ctx_slot = (\d+)")
 _OLL_MODEL = re.compile(r"(?:model=|--model )\"?([^\s\"]+)")
 
 
@@ -221,17 +223,21 @@ def parse_ollama(lines: Iterable[str], names: Dict[str, str]) -> Iterator[Dict[s
 
     Ollama 0.30 and later print each reply's tokens and time. Earlier versions,
     and MLX models, print only that a request was answered. No version says which
-    app asked, and none names the model of a request, so a model is given only
-    while it is the only one the log shows starting.
+    app asked, and none names the model of a request. Each model runs with its own
+    context size, which a request does print, so a model is given when only one
+    fits, or while it is the only one the log shows starting.
     """
     slots = _Slots()
     finished: List[Dict[str, Any]] = []   # generations whose time is not known yet
     started: set = set()
+    sizes: Dict[int, set] = {}            # context size -> the models started with it
     now: Optional[float] = None
     timed = False
 
-    def model() -> Optional[str]:
-        return next(iter(started)) if len(started) == 1 else None
+    def model(run: Optional[Dict[str, Any]] = None) -> Optional[str]:
+        fits = sizes.get(run.get("size")) if run else None
+        fits = fits or started
+        return next(iter(fits)) if len(fits) == 1 else None
 
     for line in lines:
         call = "[GIN]" in line and _OLL_CALL.search(line)
@@ -242,14 +248,20 @@ def parse_ollama(lines: Iterable[str], names: Dict[str, str]) -> Iterator[Dict[s
                 now = datetime.fromisoformat(re.sub(r"\.\d+", "", stamp.group(1)).replace("Z", "+00:00")).timestamp()
             except ValueError:
                 pass
+        blob = "sha256-" in line and re.search(r"sha256-([0-9a-f]+)", line)
         if start := _OLL_START.search(line):
             if path := _OLL_MODEL.search(line):
                 timed = "llama-server" in start.group(1)
-                blob = re.search(r"sha256-([0-9a-f]+)", path.group(1))
                 started.add(names.get(blob.group(1)) if blob else path.group(1))
+        elif blob and "--embedding" not in line and (size := _OLL_SIZE.search(line)):
+            sizes.setdefault(int(size.group(1)) // int(size.group(2)), set()).add(names.get(blob.group(1)))
+        elif "new prompt, n_ctx_slot" in line and (prompt := _OLL_PROMPT.search(line)):
+            # Two models can use the same numbers at once; then neither can be told.
+            twin = prompt.group(1, 2) in slots.running
+            slots.running[prompt.group(1, 2)] = {"size": None if twin else int(prompt.group(3))}
         elif run := slots.feed(line):
             if run.get("output") is not None:   # none for embeddings and cancelled requests
-                finished.append(_record(None, model(), run=run))
+                finished.append(_record(None, model(run), run=run))
         elif call and call.group(3) == "200" and _GENERATES.match(call.group(4)):
             if finished:
                 for rec in finished:
