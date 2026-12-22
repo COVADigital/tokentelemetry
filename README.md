@@ -276,6 +276,10 @@ optional outbound calls:
 - **Via environment** — `DO_NOT_TRACK=1` or `TT_NO_TELEMETRY=1` (hard off;
   useful for enterprise or egress-restricted environments). Auto-disabled in
   CI / non-interactive sessions.
+- **This fork's Windows installer** ships with usage stats off: it sets
+  `TT_NO_TELEMETRY=1`. Running from source (clone, `start.sh`) keeps the
+  original project's default above, which reports to the original developer's
+  Worker under their privacy policy.
 
 **Turning off the update check:**
 
