@@ -275,3 +275,13 @@ test('speedupTip suggests uv everywhere and Bun only off Windows', () => {
   assert.strictEqual(tip('uv', { present: false, env: { TT_NO_UV: '1' } }), null);
   assert.strictEqual(tip('bun', { present: false, env: { TT_NO_BUN: '1' } }), null);
 });
+
+test('an installed copy runs the standalone server, a checkout does not', () => {
+  const dir = path.join('x', 'frontend');
+  const server = path.join(dir, '.next', 'standalone', 'server.js');
+  const has = (...present) => (p) => present.includes(p);
+  assert.strictEqual(cli.prebuiltServer(dir, false, has(server)), server);
+  assert.strictEqual(cli.prebuiltServer(dir, false, has(server, path.join(dir, 'node_modules'))), null);
+  assert.strictEqual(cli.prebuiltServer(dir, true, has(server)), null);
+  assert.strictEqual(cli.prebuiltServer(dir, false, has()), null);
+});

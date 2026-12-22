@@ -616,6 +616,13 @@ function frontendBuildKey() {
 // around ~20MB. The one-time cost is a `next build` (~30-60s) on first run and
 // after each update; the build key below skips it on every unchanged launch.
 // `--dev` opts back into the dev server (HMR) for working on the repo itself.
+// The standalone server of an installed copy: Next's standalone build is there and
+// node_modules is not. null for a checkout, which installs and builds as before.
+function prebuiltServer(dir, dev, exists = fs.existsSync) {
+  const server = path.join(dir, '.next', 'standalone', 'server.js');
+  return !dev && !exists(path.join(dir, 'node_modules')) && exists(server) ? server : null;
+}
+
 function ensureFrontendBuild(apiPort) {
   const buildIdPath = path.join(frontendDir, '.next', 'BUILD_ID');
   // Stamp lives in node_modules (gitignored, untouched by `next build`, and wiped
@@ -659,11 +666,18 @@ async function start(options) {
     ? { ...process.env, TOKENTELEMETRY_DATA_DIR: dataDir }
     : process.env;
 
+  // The fork's Windows installer ships only Next's standalone build: no
+  // node_modules and no npm, so there is nothing to install or build here.
+  // shortcut: that build has the API port it was built for (18000) baked in; a
+  // different --api-port needs a run from source.
+  const standaloneServer = prebuiltServer(frontendDir, dev);
+  const prebuilt = !!standaloneServer;
+
   console.log('\nTokenTelemetry');
   console.log('--------------');
   checkNode();
   ensureBackend();
-  ensureFrontend();
+  if (!prebuilt) ensureFrontend();
   // Fail fast if either required port is taken — otherwise Next bumps to N+1
   // and the auto-opened browser lands on the wrong URL. Check ports first so a
   // conflict never triggers a needless 30-60s build.
@@ -672,7 +686,7 @@ async function start(options) {
   // Serve a production build (next start) unless --dev asks for the dev server.
   // apiPort is baked into the build (NEXT_PUBLIC_API_PORT is build-time), so it
   // must be passed here, not just to the runtime spawn below.
-  if (!dev) ensureFrontendBuild(apiPort);
+  if (!dev && !prebuilt) ensureFrontendBuild(apiPort);
 
   // Loopback binds display as "localhost"; a specific interface IP shows as-is.
   const displayHost = (host === '0.0.0.0' || host === '127.0.0.1') ? 'localhost' : host;
@@ -746,7 +760,14 @@ async function start(options) {
   const frontendArgs = dev
     ? ['run', 'dev', '--', '--hostname', host, '-p', String(frontPort)]
     : ['run', 'start', '--', '--hostname', host, '-p', String(frontPort)];
-  const frontend = spawn('npm', frontendArgs, {
+  const frontend = prebuilt
+    ? spawn(process.execPath, [standaloneServer], {
+      cwd: path.dirname(standaloneServer),
+      stdio: 'inherit',
+      detached: !isWindows,
+      env: { ...process.env, NODE_ENV: 'production', PORT: String(frontPort), HOSTNAME: host, TT_ALLOWED_ORIGINS: allowed },
+    })
+    : spawn('npm', frontendArgs, {
     cwd: frontendDir,
     stdio: 'inherit',
     // Windows: .cmd files cannot be spawned directly (EINVAL); shell:true routes
@@ -1023,6 +1044,7 @@ if (require.main === module) {
 
 module.exports = {
   VERBS,
+  prebuiltServer,
   UsageError,
   parseInvocation,
   parseArgs,
