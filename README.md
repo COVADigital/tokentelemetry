@@ -7,10 +7,10 @@
 > ☤ **New:** Dedicated **[Hermes Agent](#hermes-agent-autonomous-observability)** dashboard — autonomous-agent observability across 38 platforms (CLI, Telegram, Discord, cron, webhook, …).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js](https://img.shields.io/badge/Node.js-18%2B-green)](https://nodejs.org)
+[![Node.js](https://img.shields.io/badge/Node.js-20.9%2B-green)](https://nodejs.org)
 [![Python](https://img.shields.io/badge/Python-3.9%2B-blue)](https://www.python.org)
 [![Website](https://img.shields.io/badge/Website-tokentelemetry.com-blue)](https://tokentelemetry.com)
-[![GitHub Stars](https://img.shields.io/github/stars/VasiHemanth/tokentelemetry?style=social)](https://github.com/VasiHemanth/tokentelemetry)
+[![GitHub Stars](https://img.shields.io/github/stars/COVADigital/tokentelemetry?style=social)](https://github.com/COVADigital/tokentelemetry)
 
 **TokenTelemetry** is a free, open-source, 100% local observability dashboard that tracks **token usage**, **LLM costs**, **tool calls**, **session traces**, and **reasoning steps** across all your AI coding agents — in one unified place. No signup. No cloud. Your logs never leave your machine.
 
@@ -71,7 +71,7 @@ TokenTelemetry reads session logs from these agents automatically.
 | -------------------------------- | --------------------------------------------------------------------------------------- |
 | **Hermes Agent** (Nous Research) | ✅ [Fully supported with a dedicated dashboard](#hermes-agent-autonomous-observability) |
 
-More agents added regularly. [Request support for your agent →](https://github.com/VasiHemanth/tokentelemetry/issues)
+More agents added regularly. [Request support for your agent →](https://github.com/COVADigital/tokentelemetry/issues)
 
 ---
 
@@ -134,13 +134,13 @@ The launcher tab works for every TT page, not just `/hermes` — Analytics, Proj
 **macOS / Linux:**
 
 ```bash
-curl -fsSL https://tokentelemetry.com/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/COVADigital/tokentelemetry/main/install.sh | bash
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://tokentelemetry.com/install.ps1 | iex
+irm https://raw.githubusercontent.com/COVADigital/tokentelemetry/main/install.ps1 | iex
 ```
 
 ### Option 2: Clone & run
@@ -411,7 +411,7 @@ There's no other third-party tool built specifically for Hermes Agent.
 | Langfuse / LangSmith / Helicone     | ❌ generic    | ❌     | LLM-shaped |
 | **TokenTelemetry**                  | ✅            | ✅     | `/hermes` dashboard |
 
-Know of another? [Open an issue](https://github.com/VasiHemanth/tokentelemetry/issues) and we'll update this.
+Know of another? [Open an issue](https://github.com/COVADigital/tokentelemetry/issues) and we'll update this.
 
 ---
 
@@ -449,7 +449,7 @@ git push origin feat/your-feature
 # Open a Pull Request
 ```
 
-Want to add support for a new agent? [Open an issue](https://github.com/VasiHemanth/tokentelemetry/issues) with the agent name and log format.
+Want to add support for a new agent? [Open an issue](https://github.com/COVADigital/tokentelemetry/issues) with the agent name and log format.
 
 ---
 
@@ -465,9 +465,9 @@ Want to add support for a new agent? [Open an issue](https://github.com/VasiHema
 
 ---
 
-## Author
+## Original author
 
-**Hemanth Vasi**  
+This fork is built on TokenTelemetry by **Hemanth Vasi**:  
 🌐 [tokentelemetry.com](https://tokentelemetry.com)  
 🐙 [github.com/VasiHemanth](https://github.com/VasiHemanth)  
 🐦 [@VasiHemanth on X](https://twitter.com/VasiHemanth)  
@@ -485,10 +485,7 @@ More on the [Resources page](https://tokentelemetry.com/resources).
 
 ## Feedback
 
-Have an idea, found a bug, or just want to share how you're using TokenTelemetry? Two ways in:
-
-- 💬 **[GitHub Discussions](https://github.com/VasiHemanth/tokentelemetry/discussions)** — ideas, Q&A, show-and-tell
-- 🐛 **[Issues](https://github.com/VasiHemanth/tokentelemetry/issues)** — bugs and concrete feature requests
+Have an idea, found a bug, or just want to share how you're using this version? Open an **[issue on this fork](https://github.com/COVADigital/tokentelemetry/issues)**. For the original project, use its [Discussions](https://github.com/VasiHemanth/tokentelemetry/discussions).
 
 There's also a feedback button inside the app (bottom-right of every page).
 
