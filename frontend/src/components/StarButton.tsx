@@ -32,6 +32,7 @@ export function StarButton() {
       <style>{CSS}</style>
       <a
         href={REPO_URL}
+        title="Opens this fork's page on GitHub, where you can give it a star"
         target="_blank"
         rel="noopener noreferrer"
         className="tt-star group inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tt-brand)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--tt-canvas)]"
