@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MessageSquarePlus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
-import FeedbackMenu from "./FeedbackMenu";
+import FeedbackMenu from "./ForkFeedbackMenu"; // fork: our own menu, see FORK-CHANGES.md
 
 export default function FeedbackFloatingButton() {
   const [open, setOpen] = useState(false);
