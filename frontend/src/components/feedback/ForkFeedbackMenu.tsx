@@ -2,7 +2,7 @@
 
 // This fork's own feedback menu: everything goes to the fork's issues, with a
 // credit line to the original project. Replaces FeedbackMenu in the floating button.
-import { Lightbulb, Bug, Sparkles } from "lucide-react";
+import { Lightbulb, Bug, Sparkles, Mail } from "lucide-react";
 import { GithubMark } from "./BrandIcons";
 import { cn } from "@/lib/cn";
 
@@ -13,6 +13,7 @@ const ITEMS = [
   { icon: Lightbulb, label: "Share an idea", sub: "A feature, a tweak, a wild thought", href: `${FORK}/issues/new?template=feature_request.md` },
   { icon: Bug, label: "Report a bug", sub: "Something acting weird?", href: `${FORK}/issues/new?template=bug_report.md` },
   { icon: Sparkles, label: "Show & tell", sub: "How you're using this version", href: `${FORK}/issues/new?title=${encodeURIComponent("Show & tell: ")}` },
+  { icon: Mail, label: "Email support", sub: "support@covadigital.io", href: "mailto:support@covadigital.io" },
 ];
 
 type Props = {
@@ -31,7 +32,7 @@ export default function ForkFeedbackMenu({ align = "left", onSelect }: Props) {
       <div className="px-2.5 pt-1.5 pb-2">
         <div className="text-[11px] font-semibold text-[var(--tt-fg)]">What&apos;s on your mind?</div>
         <div className="text-[10px] text-[var(--tt-fg-dim)] mt-0.5">
-          Goes to this version&apos;s GitHub issues.
+          Opens an issue on this version&apos;s GitHub, or an email.
         </div>
       </div>
 
